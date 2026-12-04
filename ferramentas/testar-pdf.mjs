@@ -29,3 +29,16 @@ const saida = process.argv[2] || path.join(RAIZ, 'exemplo.pdf');
 fs.writeFileSync(saida, bytes);
 console.log('campos não encontrados:', faltando);
 console.log('salvo em', saida, Math.round(bytes.length / 1024), 'KB');
+
+// multiclasse: o mesmo anão no 5º nível, clérigo 3 / soldado 2 (LB p. 25)
+e.nivel = 5;
+e.classeNoNivel = { 4: 'soldado', 5: 'soldado' };
+const fm = R.calcular(e);
+const pm = await P.gerarPDF(fm, e);
+const doc = await globalThis.PDFLib.PDFDocument.load(pm.bytes);
+const campoClasse = doc.getForm().getTextField('Classe').getText();
+console.log('multiclasse:', fm.rotuloClasses, '· campo Classe:', JSON.stringify(campoClasse), '· nível:', doc.getForm().getTextField('Nível').getText(), '· faltando:', pm.faltando);
+if (campoClasse !== 'Clérigo 3 / Soldado 2' || pm.faltando.length) { console.log('FALHOU: campo Classe da multiclasse'); process.exit(1); }
+const saidaM = saida.replace(/\.pdf$/, '-multiclasse.pdf');
+fs.writeFileSync(saidaM, pm.bytes);
+console.log('salvo em', saidaM);

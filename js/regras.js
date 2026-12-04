@@ -10,7 +10,6 @@
   const ATRS = ['for', 'des', 'con', 'int', 'sab', 'car'];
   const NOME_ATR = { for: 'Força', des: 'Destreza', con: 'Constituição', int: 'Inteligência', sab: 'Sabedoria', car: 'Carisma' };
   const ABREV = { for: 'For', des: 'Des', con: 'Con', int: 'Int', sab: 'Sab', car: 'Car' };
-  const ATR_POR_ABREV = { for: 'for', des: 'des', con: 'con', int: 'int', sab: 'sab', car: 'car' };
   // Tabela 1-1 (LB p. 15)
   const CUSTO_PONTOS = { '-1': -1, 0: 0, 1: 1, 2: 2, 3: 4, 4: 7 };
   const PONTOS_TOTAL = 10;
@@ -19,6 +18,7 @@
   const CUSTO_CIRCULO = { 1: 1, 2: 3, 3: 6, 4: 10, 5: 15 };
   const OFICIOS = ['alquimista', 'armeiro', 'artesão', 'alfaiate', 'cozinheiro', 'escriba', 'marinheiro', 'ourives', 'pedreiro', 'fazendeiro', 'pescador', 'estalajadeiro', 'pintor'];
   const PROFICIENCIAS = { marcial: 'Armas marciais', exotica: 'Armas exóticas', pesada: 'Armaduras pesadas', escudo: 'Escudos' };
+  const NIVEL_MAX = 20;
 
   const dec = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
   const treinoBonus = (nivel) => (nivel >= 15 ? 6 : nivel >= 7 ? 4 : 2); // LB p. 75
@@ -29,6 +29,44 @@
     for (let i = 0; i < Number(m[1]); i++) t += 1 + Math.floor(Math.random() * Number(m[2]));
     return t;
   };
+  // Patamares (LB p. 25)
+  const patamar = (n) => (n <= 4 ? 'Iniciante' : n <= 10 ? 'Veterano' : n <= 16 ? 'Campeão' : 'Lenda');
+  const nivelDe = (estado) => Math.max(1, Math.min(NIVEL_MAX, Math.round(Number(estado.nivel) || 1)));
+  /** Maior círculo de magia que a classe lança no nível n (0 se não lança). */
+  const circuloNoNivel = (classe, n) => (classe && classe.magias ? classe.magias.circulos.filter((k) => k <= n).length : 0);
+  /** Magias que a classe conhece no nível n: as iniciais mais uma por nível (ou por nível par). */
+  const magiasDaClasseNoNivel = (classe, n) => (classe && classe.magias ? classe.magias.iniciais + (classe.magias.aprende === 'par' ? Math.floor(n / 2) : n - 1) : 0);
+  const chaveVaga = (k) => `nivel.${k}:poder`;
+
+  /**
+   * Classe de cada nível (multiclasse, LB p. 25). O 1º nível é sempre da classe principal
+   * (estado.classe); os outros seguem estado.classeNoNivel[k] quando ele aponta outra classe.
+   * porNivel[k] = classe do k-ésimo nível; nivelNaClasse[k] = nível nessa classe ao chegar ao nível k;
+   * niveis[id] = nível de classe atual. Nível de personagem é a soma dos níveis de classe.
+   */
+  function progressao(estado) {
+    const d = D();
+    const n = nivelDe(estado);
+    const principal = d.classesPorId[estado.classe] ? estado.classe : null;
+    const trocas = estado.classeNoNivel || {};
+    const porNivel = [null];
+    const nivelNaClasse = [0];
+    const niveis = {};
+    for (let k = 1; k <= n; k++) {
+      const t = k > 1 && principal ? trocas[k] : null;
+      const c = principal ? (t && d.classesPorId[t] ? t : principal) : null;
+      porNivel.push(c);
+      if (c) niveis[c] = (niveis[c] || 0) + 1;
+      nivelNaClasse.push(c ? niveis[c] : 0);
+    }
+    const ordem = [...new Set(porNivel.filter(Boolean))];
+    const noNivel = (cid, k) => { let t = 0; for (let j = 1; j <= Math.min(k, n); j++) if (porNivel[j] === cid) t++; return t; };
+    return { n, principal, porNivel, nivelNaClasse, niveis, ordem, multiclasse: ordem.length > 1, noNivel };
+  }
+  /** Vagas de poder por nível: só a partir do 2º nível na classe daquele nível (LB p. 24). O 1º nível de uma classe nova dá as habilidades de 1º nível dela. */
+  const vagasDaProgressao = (prog) => { const v = []; for (let k = 2; k <= prog.n; k++) if (prog.nivelNaClasse[k] >= 2) v.push(k); return v; };
+  /** Magias escolhidas para uma classe: a principal guarda em estado.magias, as outras em estado.magiasDe[id]. */
+  const magiasEscolhidasDe = (estado, cid) => (cid === estado.classe ? estado.magias || [] : ((estado.magiasDe || {})[cid] || []));
 
   function estadoNovo() {
     return {
@@ -37,9 +75,11 @@
       fontes: { db: true },
       atributos: { metodo: 'pontos', base: { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0 }, rolagens: [], atribuicao: {} },
       raca: null, classe: null, origem: null,
+      classeNoNivel: {},
       escolhas: {},
       equipamento: { armaSimples: null, armaMarcial: null, armadura: null, dinheiroInicial: null, origem: {}, compras: [], emUso: {}, extras: [] },
       magias: [],
+      magiasDe: {},
       descricao: { personagem: '', jogador: '', idade: '', aparencia: '', personalidade: '', historico: '', objetivo: '' },
     };
   }
@@ -65,6 +105,26 @@
   // ---------- fontes de efeitos ----------
   const ch = (prefixo, id) => prefixo + ':' + id;
 
+  /** Efeitos que o parâmetro de um poder acrescenta (perícia, arma, atributo...). */
+  function efeitosDoParametro(id, param) {
+    switch (id) {
+      case 'treinamento-em-pericia': return [{ t: 'treino', p: param, escolhida: true }];
+      case 'proficiencia': return [{ t: 'proficiencia', v: param }];
+      case 'foco-em-arma': return [{ t: 'armaBonus', arma: param, ataque: 2, dano: 0 }];
+      case 'aumento-de-atributo': return ATRS.includes(param) ? [{ t: 'atr', a: param, v: 1 }] : [];
+      case 'especializacao-em-arma': return [{ t: 'armaBonus', arma: param, ataque: 0, dano: 2 }];
+      case 'especialista-em-armadura': return [{ t: 'defesa', v: 1, armadura: param }, { t: 'rd', v: 1, armadura: param }];
+      case 'truque-magico': return [{ t: 'magia', id: param, atr: 'int' }];
+      case 'educacao-privilegiada': return (Array.isArray(param) ? param : []).filter(Boolean).map((p) => ({ t: 'treino', p, escolhida: true }));
+      default: return [];
+    }
+  }
+  const parametroCompleto = (p, param) => {
+    if (!p.parametro) return true;
+    if (p.parametro.quantidade) return Array.isArray(param) && param.filter(Boolean).length >= p.parametro.quantidade;
+    return param != null && param !== '';
+  };
+
   function coletarFontes(estado) {
     const d = D();
     const E = estado.escolhas;
@@ -73,6 +133,11 @@
     const comChave = (prefixo, escolhas) => (escolhas || []).map((e) => ({ ...e, chave: ch(prefixo, e.id) }));
 
     const raca = d.racasPorId[estado.raca];
+    const prog = progressao(estado);
+    const classe = d.classesPorId[prog.principal];
+    // uma vaga de poder por nível, do 2º nível na classe em diante (LB p. 24)
+    const vagas = vagasDaProgressao(prog);
+
     if (raca) {
       add({ chave: 'raca', tipo: 'raca', nome: raca.nome, efeitos: raca.efeitos, escolhas: comChave('raca', raca.escolhas) });
       raca.habilidades.forEach((h) => add({
@@ -80,28 +145,50 @@
         efeitos: h.efeitos || [], escolhas: comChave('raca.' + h.id, h.escolhas), rd: h.rd,
       }));
       if (raca.mutacoes) {
-        const sel = E['raca.mutacoes:mutacoes'] || [];
-        sel.forEach((mid) => {
-          const m = raca.mutacoes.find((x) => x.id === mid);
-          if (m) add({ chave: 'mutacao.' + m.id, tipo: 'mutacao', nome: m.nome, pagina: raca.pagina, livro: 'LB', resumo: m.resumo, texto: m.texto, efeitos: m.efeitos || [], escolhas: comChave('mutacao.' + m.id, m.escolhas), arma: m.arma });
+        // as quatro iniciais e as que trocam um poder de classe (LB p. 23)
+        const sel = (E['raca.mutacoes:mutacoes'] || []).map((id) => ({ id, k: null }));
+        vagas.forEach((k) => { const v = E[chaveVaga(k)]; if (v && v.fonte === 'mutacao' && v.id) sel.push({ id: v.id, k }); });
+        const vistas = new Set();
+        sel.forEach(({ id, k }) => {
+          const m = raca.mutacoes.find((x) => x.id === id);
+          if (!m || vistas.has(id)) return;
+          vistas.add(id);
+          add({ chave: 'mutacao.' + m.id, tipo: 'mutacao', nome: m.nome, pagina: raca.pagina, livro: 'LB', resumo: m.resumo, texto: m.texto, efeitos: m.efeitos || [], escolhas: comChave('mutacao.' + m.id, m.escolhas), arma: m.arma, nivelVaga: k });
         });
       }
     }
 
-    const classe = d.classesPorId[estado.classe];
-    if (classe) {
-      add({ chave: 'classe', tipo: 'classe', nome: classe.nome, efeitos: classe.efeitos, escolhas: comChave('classe', classe.escolhas) });
-      const santoEscolhido = classe.id === 'clerigo' ? d.santosPorId[E['classe:santo']] : null;
-      classe.nivel1.forEach((h) => add({ chave: 'classe.' + h.id, tipo: 'habilidade-classe', nome: h.nome.replace('<Santo>', santoEscolhido ? santoEscolhido.nome : 'um Santo'), pagina: h.pagina, livro: 'LB', resumo: h.resumo, texto: h.texto }));
-      if (classe.id === 'clerigo') {
-        const s = d.santosPorId[E['classe:santo']];
-        if (s) add({ chave: 'santo', tipo: 'santo', nome: s.nome, pagina: s.pagina, livro: s.fonte, resumo: s.resumo, texto: s.poderConcedido, efeitos: s.efeitos, santo: s });
+    // classes: cada uma com as habilidades do seu nível de classe (multiclasse, LB p. 25).
+    // As escolhas de classe usam 'classe:<id da escolha>'; nenhuma escolha se repete entre classes.
+    let tradicaoFonte = null;
+    const chavesUsadas = new Set();
+    prog.ordem.forEach((cid) => {
+      const c = d.classesPorId[cid];
+      const nc = prog.niveis[cid];
+      const circulo = circuloNoNivel(c, nc);
+      add({ chave: cid === prog.principal ? 'classe' : 'classe@' + cid, tipo: 'classe', nome: c.nome, efeitos: c.efeitos, escolhas: comChave('classe', c.escolhas), classeId: cid, nivelClasse: nc });
+      const santoEscolhido = cid === 'clerigo' ? d.santosPorId[E['classe:santo']] : null;
+      const val = (x) => (typeof x === 'function' ? x(nc, E, circulo) : x);
+      c.habilidades.filter((h) => h.desde <= nc && !h.poder).forEach((h) => {
+        // a mesma habilidade em duas classes (Evasão do bucaneiro e do ladino) ganha chave própria
+        let chaveH = 'classe.' + h.id;
+        if (chavesUsadas.has(chaveH)) chaveH = 'classe.' + cid + '.' + h.id;
+        chavesUsadas.add(chaveH);
+        add({
+          chave: chaveH, tipo: 'habilidade-classe', nome: h.nome.replace('<Santo>', santoEscolhido ? santoEscolhido.nome : 'um Santo'), desde: h.desde, pagina: h.pagina, livro: 'LB',
+          resumo: val(h.resumo), texto: h.texto, efeitos: val(h.efeitos) || [], escolhas: comChave(chaveH, val(h.escolhas)), item: val(h.item) || null,
+          classeId: cid, habId: h.id, nivelClasse: nc, nivelGanho: prog.porNivel.findIndex((x, k) => x === cid && prog.nivelNaClasse[k] === h.desde),
+        });
+      });
+      if (cid === 'clerigo' && santoEscolhido) {
+        const s = santoEscolhido;
+        add({ chave: 'santo', tipo: 'santo', nome: s.nome, pagina: s.pagina, livro: s.fonte, resumo: s.resumo, texto: s.poderConcedido, efeitos: s.efeitos, santo: s, classeId: cid });
       }
-      if (classe.id === 'mago') {
+      if (cid === 'mago') {
         const t = d.tradicoesPorId[E['classe:tradicao']];
-        if (t) add({ chave: 'tradicao', tipo: 'tradicao', nome: t.nome, pagina: t.pagina, livro: t.fonte, resumo: 'Segredo básico: ' + t.resumo, texto: t.segredoBasico, escolhas: comChave('tradicao', t.escolhas), tradicao: t });
+        if (t) tradicaoFonte = add({ chave: 'tradicao', tipo: 'tradicao', nome: t.nome, pagina: t.pagina, livro: t.fonte, resumo: 'Segredo básico: ' + t.resumo, texto: t.segredoBasico, escolhas: comChave('tradicao', t.escolhas), tradicao: t, classeId: cid });
       }
-    }
+    });
 
     const origem = d.origensPorId[estado.origem];
     if (origem) add({ chave: 'origem', tipo: 'origem', nome: origem.nome, pagina: origem.pagina, livro: 'LB', resumo: origem.resumo, texto: origem.beneficio, efeitos: origem.efeitos, escolhas: comChave('origem', origem.escolhas), origem: true });
@@ -126,22 +213,31 @@
       });
     };
     fontes.forEach(expandir);
+    vagas.forEach((k) => {
+      const v = E[chaveVaga(k)];
+      // o poder de classe é da classe daquele nível
+      if (v && v.id && v.fonte !== 'mutacao') poderesEscolhidos.push({ chave: chaveVaga(k), id: v.id, param: v.param, de: `${k}º nível`, nivelVaga: k, deClasse: v.fonte === 'classe' ? prog.porNivel[k] : null });
+    });
 
     poderesEscolhidos.forEach((pe) => {
-      const p = d.poderesPorId[pe.id];
+      const cp = pe.deClasse ? d.classesPorId[pe.deClasse] : null;
+      const p = cp ? cp.poderesClassePorId[pe.id] : d.poderesPorId[pe.id];
       if (!p) return;
       let efeitos = p.efeitos.slice();
       let nome = p.nome;
-      if (p.parametro && pe.param) {
-        if (pe.id === 'treinamento-em-pericia') efeitos = efeitos.concat({ t: 'treino', p: pe.param, escolhida: true });
-        if (pe.id === 'proficiencia') efeitos = efeitos.concat({ t: 'proficiencia', v: pe.param });
-        if (pe.id === 'foco-em-arma') efeitos = efeitos.concat({ t: 'armaBonus', arma: pe.param, ataque: 2, dano: 0 });
+      let texto = p.texto;
+      const temParam = p.parametro && (Array.isArray(pe.param) ? pe.param.some(Boolean) : pe.param != null && pe.param !== '');
+      if (temParam) {
+        efeitos = efeitos.concat(efeitosDoParametro(pe.id, pe.param));
         nome += ' (' + rotuloParametro(p.parametro.tipo, pe.param) + ')';
       }
-      add({ chave: 'poder.' + pe.chave, tipo: 'poder', nome, pagina: p.pagina, livro: 'LB', resumo: null, texto: p.texto, efeitos, poder: p, param: pe.param, de: pe.de, escolhaChave: pe.chave });
+      // segredos da tradição: o texto vem da tradição escolhida (LB p. 54–57)
+      if (tradicaoFonte && pe.id === 'segredo-aprimorado') { nome = 'Segredo aprimorado (' + tradicaoFonte.tradicao.nome.replace('Tradição ', '') + ')'; texto = tradicaoFonte.tradicao.segredoAprimorado; }
+      if (tradicaoFonte && pe.id === 'segredo-superior') { nome = 'Segredo superior (' + tradicaoFonte.tradicao.nome.replace('Tradição ', '') + ')'; texto = tradicaoFonte.tradicao.segredoSuperior; }
+      add({ chave: 'poder.' + pe.chave, tipo: 'poder', nome, pagina: p.pagina, livro: 'LB', resumo: null, texto, efeitos, poder: p, param: pe.param, de: pe.de, escolhaChave: pe.chave, nivelVaga: pe.nivelVaga || null, classeId: cp ? cp.id : null });
     });
 
-    // perícias de classe e de Inteligência entram como treino escolhido
+    // perícias de classe (só da classe do 1º nível: multiclasse não dá perícias nem proficiências, LB p. 25) e de Inteligência
     if (classe) {
       const efs = [];
       classe.fixas.forEach((p) => efs.push({ t: 'treino', p, fixa: true }));
@@ -159,8 +255,10 @@
     const d = D();
     if (tipo === 'pericia') return nomePericia(v);
     if (tipo === 'proficiencia') return PROFICIENCIAS[v] || v;
-    if (tipo === 'arma') return (d.catalogo[v] || {}).nome || v;
-    if (tipo === 'magia') return (d.magias[v] || {}).nome || v;
+    if (tipo === 'arma' || tipo === 'armadura') return (d.catalogo[v] || {}).nome || v;
+    if (tipo === 'magia' || tipo === 'magiaArcana1') return (d.magias[v] || {}).nome || v;
+    if (tipo === 'atributo') return NOME_ATR[v] || v;
+    if (tipo === 'periciasClasse') return (Array.isArray(v) ? v : [v]).filter(Boolean).map(nomePericia).join(' e ');
     return v;
   }
   function nomePericia(id) {
@@ -170,6 +268,11 @@
   }
 
   // ---------- equipamento ----------
+  /** Dinheiro inicial do personagem: 4d6 no 1º nível, Tabela 3-1 acima dele (LB p. 96). */
+  function dinheiroInicialDoNivel(nivel) { return nivel > 1 ? D().dinheiroPorNivel[nivel] : null; }
+  /** Aristocrata: 300 PP × o nível para o qual subiu, a cada nível (LB p. 64). */
+  const dinheiroAristocrata = (nivel) => { let t = 0; for (let k = 2; k <= nivel; k++) t += 300 * k; return t; };
+
   function montarItens(estado, ctx) {
     const d = D();
     const eq = estado.equipamento;
@@ -187,7 +290,10 @@
     if (eq.armadura && !(ctx.classe && ctx.classe.semArmadura)) add({ ...doCatalogo(eq.armadura), chave: 'inicial.armadura', origem: 'Equipamento inicial' });
     if (ctx.prof.has('escudo') && !(ctx.classe && ctx.classe.semArmadura)) add({ ...doCatalogo('escudo-leve'), chave: 'inicial.escudo', origem: 'Equipamento inicial' });
 
-    let dinheiro = Number(eq.dinheiroInicial) || 0;
+    const partesDinheiro = [];
+    let dinheiro = 0;
+    if (ctx.nivel > 1) { dinheiro = dinheiroInicialDoNivel(ctx.nivel); partesDinheiro.push({ de: `Dinheiro inicial do ${ctx.nivel}º nível`, v: dinheiro }); }
+    else { dinheiro = Number(eq.dinheiroInicial) || 0; partesDinheiro.push({ de: 'Dinheiro inicial (4d6)', v: dinheiro }); }
     const origem = d.origensPorId[estado.origem];
     if (origem) {
       origem.itens.forEach((it, i) => {
@@ -200,16 +306,18 @@
         else if (it.escolha === 'arma') { if (esc) add({ ...doCatalogo(esc), ...o, chave: k, nome: d.catalogo[esc].nome + ' (' + it.rotulo.replace(/^Uma? /, '').toLowerCase() + ')' }); }
         else if (it.alternativa) { if (esc != null) it.alternativa[esc].forEach((a, j) => add({ ...doCatalogo(a.ref), ...o, chave: k + '.' + j })); }
         else if (it.livre) { if (esc && (esc.texto || esc.ref)) add(esc.ref ? { ...doCatalogo(esc.ref), ...o, chave: k, nome: d.catalogo[esc.ref].nome + (esc.texto ? ' — ' + esc.texto : '') } : { nome: esc.texto, espacosUn: Number(esc.espacos) || 0, categoria: 'item', ...o, chave: k }); }
-        else if (it.dinheiro) dinheiro += Number(esc) || 0;
+        else if (it.dinheiro) { const v = Number(esc) || 0; dinheiro += v; partesDinheiro.push({ de: `Origem ${origem.nome} (${it.dinheiro})`, v }); }
       });
+      if (origem.id === 'aristocrata' && ctx.nivel > 1) { const v = dinheiroAristocrata(ctx.nivel); dinheiro += v; partesDinheiro.push({ de: `Aristocrata (300 PP × nível, do 2º ao ${ctx.nivel}º)`, v }); }
     }
     // Espólio do nobre
     const esp = estado.escolhas['classe:espolio'];
-    if (ctx.classe && ctx.classe.id === 'nobre' && esp && (esp.texto || esp.ref)) {
+    if ((ctx.classesIds || []).includes('nobre') && esp && (esp.texto || esp.ref)) {
       add(esp.ref ? { ...doCatalogo(esp.ref), chave: 'espolio', origem: 'Espólio', nome: d.catalogo[esp.ref].nome + (esp.texto ? ' — ' + esp.texto : '') } : { nome: esp.texto, espacosUn: Number(esp.espacos) || 0, categoria: 'item', chave: 'espolio', origem: 'Espólio' });
     }
-    // armas naturais (mutação Mordida)
+    // armas naturais (mutação Mordida) e itens de habilidades (montaria do cavaleiro)
     ctx.fontes.filter((f) => f.arma).forEach((f) => add({ nome: f.arma.nome, espacosUn: 0, categoria: 'arma', dados: { ...f.arma, id: 'natural-' + f.chave }, chave: 'natural.' + f.chave, origem: f.nome, natural: true }));
+    ctx.fontes.filter((f) => f.item).forEach((f) => add({ nome: f.item.nome, espacosUn: f.item.espacos || 0, categoria: 'item', chave: 'hab.' + f.chave, origem: f.nome }));
     // compras
     let gasto = 0;
     (eq.compras || []).forEach((c, i) => {
@@ -226,10 +334,16 @@
       it.usavel = usavel;
       if (usavel) it.emUso = eq.emUso[it.chave] !== undefined ? !!eq.emUso[it.chave] : true;
     });
-    return { itens, dinheiro: Math.round((dinheiro - gasto) * 10) / 10, gasto, dinheiroBruto: dinheiro };
+    return { itens, dinheiro: Math.round((dinheiro - gasto) * 10) / 10, gasto, dinheiroBruto: dinheiro, partesDinheiro };
   }
 
   // ---------- pré-requisitos ----------
+  /*
+   * f: { atributos, treinadas, nivel, classe, niveisClasse?, prof, conjurador, circuloMax,
+   *      poderesIds, magiasIds?, escolhas? }
+   * niveisClasse: { id da classe: nível nela } (multiclasse); sem ele, vale o nível de personagem na classe f.classe.
+   * Devolve ok: true (cumpre), false (falta algo) ou null (o mestre confere).
+   */
   function avaliarPreRequisito(texto, f, ignorarPoder) {
     if (!texto || /^—/.test(texto)) return { ok: true, faltas: [], desconhecidos: [] };
     const faltas = [];
@@ -245,11 +359,20 @@
       const id = d.slug(nome);
       return f.treinadas.some((t) => t.split(':')[0] === id);
     };
-    const temPoder = (nome) => f.poderesIds.filter((x) => x !== ignorarPoder).includes(d.slug(nome));
+    const poderesIds = (f.poderesIds || []).filter((x) => x !== ignorarPoder);
+    const temPoder = (nome) => poderesIds.includes(d.slug(nome));
+    const conhecido = (nome) => {
+      const id = d.slug(nome);
+      if (d.poderesPorId[id] || d.classes.some((c) => c.poderesClassePorId[id])) return { tipo: 'poder', ok: temPoder(nome) };
+      if (d.magias[id]) return { tipo: 'magia', ok: (f.magiasIds || []).includes(id) };
+      if (id === 'montaria' || id === 'bastiao') return { tipo: 'caminho', ok: f.escolhas ? d.slug(f.escolhas['classe.caminho-do-cavaleiro:caminho'] || '') === id : false };
+      return null;
+    };
     const clausulas = texto.replace(/\.$/, '').split(/,\s*/);
     for (const c0 of clausulas) {
-      const c = c0.trim();
+      const c = c0.trim().replace(/ com a arma escolhida$/, '');
       let m;
+      if (!c) continue;
       if ((m = /^(For|Des|Con|Int|Sab|Car)\s+(-?\d+)$/i.exec(c))) {
         const a = m[1].toLowerCase();
         if (f.atributos[a] < Number(m[2])) faltas.push(`${ABREV[a]} ${m[2]} (você tem ${f.atributos[a]})`);
@@ -263,7 +386,10 @@
       } else if ((m = /^(\d+)º nível de personagem$/.exec(c))) {
         if (f.nivel < Number(m[1])) faltas.push(c);
       } else if ((m = /^(\d+)º nível de (.+)$/.exec(c))) {
-        if (!(f.classe && d.slug(m[2]) === f.classe.id && f.nivel >= Number(m[1]))) faltas.push(c);
+        // nível de classe, não de personagem (LB p. 25)
+        const cid = d.slug(m[2]);
+        const nv = f.niveisClasse ? f.niveisClasse[cid] || 0 : f.classe && f.classe.id === cid ? f.nivel : 0;
+        if (nv < Number(m[1])) faltas.push(c + (f.niveisClasse && nv && nv !== f.nivel ? ` (você tem ${nv})` : ''));
       } else if (/^proficiência com armaduras pesadas$/i.test(c)) {
         if (!f.prof.has('pesada')) faltas.push(c);
       } else if (/^proficiência com escudos$/i.test(c)) {
@@ -274,21 +400,33 @@
         const circ = /(\d)º círculo/.exec(c);
         if (!f.conjurador) faltas.push('lançar magias');
         else if (circ && f.circuloMax < Number(circ[1])) faltas.push(c);
+      } else if ((m = /^(um|uma|dois|duas|qualquer) poder(?:es)? de (.+)$/i.exec(c))) {
+        // "um poder de armadilha", "dois poderes de armadilha", "qualquer poder de Missa"
+        const pref = d.slug(m[2]) + '-';
+        const q = /^(dois|duas)$/i.test(m[1]) ? 2 : 1;
+        if (poderesIds.filter((x) => x.startsWith(pref)).length < q) faltas.push(c);
       } else {
         const alternativas = c.split(/\s+ou\s+/);
-        const conhecidos = alternativas.filter((a) => d.poderesPorId[d.slug(a)] || (f.classe && f.classe.poderesClasse.find((p) => p.id === d.slug(a))));
-        if (conhecidos.length === alternativas.length) {
-          if (!alternativas.some(temPoder)) faltas.push(c);
+        const achados = alternativas.map(conhecido);
+        if (achados.every(Boolean)) {
+          if (!achados.some((x) => x.ok)) faltas.push(c);
         } else desconhecidos.push(c);
       }
     }
     return { ok: faltas.length === 0 && desconhecidos.length === 0 ? true : faltas.length ? false : null, faltas, desconhecidos };
   }
 
+  /** Aumenta o multiplicador de crítico (Crítico Brutal): x3 → x4, 19 → 19/x3. */
+  function aumentarMultiplicador(critico, v) {
+    const m = /x(\d+)/.exec(critico);
+    if (m) return critico.replace(/x\d+/, 'x' + (Number(m[1]) + v));
+    return critico + '/x' + (2 + v);
+  }
+
   // ---------- cálculo principal ----------
   function calcular(estado) {
     const d = D();
-    const nivel = estado.nivel || 1;
+    const nivel = nivelDe(estado);
     const avisos = [];
     const pendencias = [];
     const E = estado.escolhas;
@@ -297,8 +435,15 @@
     fontes.forEach((f) => f.efeitos.forEach((e) => efeitos.push({ ...e, fonte: f })));
     const somar = (t, filtro) => efeitos.filter((e) => e.t === t && (!filtro || filtro(e))).reduce((s, e) => s + (e.v || 0), 0);
     const tem = (t) => efeitos.some((e) => e.t === t);
-    const classe = d.classesPorId[estado.classe] || null;
+    const prog = progressao(estado);
+    // classe: a do 1º nível (perícias, proficiências e equipamento inicial vêm só dela)
+    const classe = d.classesPorId[prog.principal] || null;
     const raca = d.racasPorId[estado.raca] || null;
+    const classesFicha = prog.ordem.map((cid) => ({ classe: d.classesPorId[cid], nivel: prog.niveis[cid] }));
+    const rotuloClasses = classesFicha.map((x) => x.classe.nome + ' ' + x.nivel).join(' / ');
+    const vagasNivel = vagasDaProgressao(prog);
+    // "por nível" de uma habilidade ou poder de classe conta o nível naquela classe (Poder Mágico: +1 PM por nível de mago)
+    const nivelDoEfeito = (e) => (e.fonte && e.fonte.classeId ? prog.niveis[e.fonte.classeId] || 0 : nivel);
 
     // atributos
     const base = atributosBase(estado);
@@ -333,33 +478,38 @@
     }));
     repetidas.forEach((r) => avisos.push(`${nomePericia(r.p)} foi escolhida duas vezes (${r.de}). Troque uma das escolhas.`));
 
-    // magia: atributo-chave
-    let atrMagia = null;
-    if (classe && classe.magias) {
-      atrMagia = classe.magias.atributo;
-      const alt = efeitos.find((e) => e.t === 'atrMagiaArcana');
-      if (alt && classe.magias.tipo === 'arcana' && atrMagia === 'int') atrMagia = alt.a;
-    }
-    const conjurador = !!(classe && classe.magias);
-    const circuloMax = conjurador ? 1 : 0;
+    // magia: atributo-chave e círculo de cada classe que lança magias (cada uma pelo seu nível de classe)
+    const altArcana = efeitos.find((e) => e.t === 'atrMagiaArcana');
+    const conjuracoes = classesFicha.filter((x) => x.classe.magias).map((x) => {
+      let atr = x.classe.magias.atributo;
+      if (altArcana && x.classe.magias.tipo === 'arcana' && atr === 'int') atr = altArcana.a;
+      return { classe: x.classe, nivel: x.nivel, atr, circuloMax: circuloNoNivel(x.classe, x.nivel) };
+    });
+    const atrMagia = conjuracoes.length ? conjuracoes[0].atr : null;
+    const conjurador = conjuracoes.length > 0;
+    const circuloMax = conjuracoes.reduce((m, x) => Math.max(m, x.circuloMax), 0);
 
     // equipamento
-    const ctxEq = { prof, classe, fontes };
+    const ctxEq = { prof, classe, fontes, nivel, classesIds: prog.ordem };
     const eq = montarItens(estado, ctxEq);
     const emUso = eq.itens.filter((i) => i.usavel && i.emUso);
     const armadura = emUso.find((i) => i.categoria === 'armadura');
     const escudo = emUso.find((i) => i.categoria === 'escudo');
     if (emUso.filter((i) => i.categoria === 'armadura').length > 1) avisos.push('Mais de uma armadura marcada como "em uso"; só a primeira conta.');
     if (emUso.filter((i) => i.categoria === 'escudo').length > 1) avisos.push('Mais de um escudo marcado como "em uso"; só o primeiro conta.');
-    const pesada = armadura && armadura.dados.peso === 'pesada';
+    const pesada = !!(armadura && armadura.dados.peso === 'pesada');
     if (pesada && !prof.has('pesada')) avisos.push(`Você não é proficiente com armaduras pesadas: a penalidade de ${armadura.nome} vale em todas as perícias de For e Des (LB p. 107).`);
     if (escudo && !prof.has('escudo')) avisos.push(`Você não é proficiente com escudos: a penalidade de ${escudo.nome} vale em todas as perícias de For e Des (LB p. 107).`);
     if (classe && classe.semArmadura && armadura) avisos.push('Magos começam sem armadura (LB p. 95).');
-    if (classe && classe.armadurasPermitidas) emUso.filter((i) => (i.categoria === 'armadura' || i.categoria === 'escudo') && !classe.armadurasPermitidas.includes(i.ref)).forEach((i) => avisos.push(`Devoto da Natureza: druidas não usam armaduras e escudos de metal (${i.nome}). Violar a restrição tira todos os PM (LB p. 46).`));
+    classesFicha.map((x) => x.classe).filter((c) => c.armadurasPermitidas).forEach((c) => emUso.filter((i) => (i.categoria === 'armadura' || i.categoria === 'escudo') && !c.armadurasPermitidas.includes(i.ref)).forEach((i) => avisos.push(`Devoto da Natureza: druidas não usam armaduras e escudos de metal (${i.nome}). Violar a restrição tira todos os PM (LB p. 46).`)));
     const santo = fontes.find((f) => f.tipo === 'santo');
     if (santo && santo.santo.semArmaduraPesada && pesada) avisos.push(`A norma de ${santo.nome} proíbe armaduras pesadas.`);
     if (santo && santo.santo.semCortePerfuracao) eq.itens.filter((i) => i.categoria === 'arma' && /Corte|Perfuração/.test(i.dados.tipo || '')).forEach((i) => avisos.push(`A norma de São Arnaldo proíbe armas de corte ou perfuração (${i.nome}).`));
     if (raca && raca.id === 'gigante' && armadura) avisos.push('Gigantes só vestem armaduras feitas para seu tamanho (LB p. 20).');
+
+    // efeitos que dependem da armadura vestida
+    const condicaoOk = (e) => !(e.semPesada && pesada) && !(e.soPesada && !pesada) && !(e.comArmadura && !armadura) && !(e.armadura && !(armadura && armadura.ref === e.armadura));
+    for (let i = efeitos.length - 1; i >= 0; i--) if (!condicaoOk(efeitos[i])) efeitos.splice(i, 1);
 
     // carga (LB p. 97)
     const forca = atributos.for;
@@ -371,7 +521,7 @@
     const limiteVestidos = 4 + somar('vestidos');
 
     // penalidade de armadura
-    let penArmadura = (armadura ? armadura.dados.penalidade : 0) + (escudo ? escudo.dados.penalidade : 0) + (sobrecarregado ? -5 : 0);
+    const penArmadura = (armadura ? armadura.dados.penalidade : 0) + (escudo ? escudo.dados.penalidade : 0) + (sobrecarregado ? -5 : 0);
     // item sem proficiência: a penalidade dele vale em todas as perícias de For e Des (LB p. 107)
     const penNaoProf = (pesada && !prof.has('pesada') ? armadura.dados.penalidade : 0) + (escudo && !prof.has('escudo') ? escudo.dados.penalidade : 0);
 
@@ -398,12 +548,11 @@
       efeitos.filter((e) => e.t === 'somaAtrPericia' && e.p === p.id).forEach((e) => { outros += atributos[e.a]; det.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v: atributos[e.a] }); });
       if (['fortitude', 'reflexos', 'vontade'].includes(p.id)) {
         efeitos.filter((e) => e.t === 'resist').forEach((e) => { outros += e.v; det.push({ de: e.fonte.nome, v: e.v }); });
-        if (pesada) efeitos.filter((e) => e.t === 'resistArmaduraPesada').forEach((e) => { outros += e.v; det.push({ de: e.fonte.nome, v: e.v }); });
       }
       if (penArmadura && p.penalidadeArmadura) { outros += penArmadura; det.push({ de: 'Penalidade de armadura', v: penArmadura }); }
       else if (penNaoProf && ['for', 'des'].includes(a)) { outros += penNaoProf; det.push({ de: 'Armadura/escudo sem proficiência', v: penNaoProf }); }
       if (['iniciativa', 'percepcao'].includes(p.id)) elmos.forEach((el) => {
-        let v = el.ref === 'elmo-pesado' ? (prof.has('pesada') ? -2 : -5) : (prof.has('pesada') ? 0 : -2);
+        const v = el.ref === 'elmo-pesado' ? (prof.has('pesada') ? -2 : -5) : (prof.has('pesada') ? 0 : -2);
         if (v) { outros += v; det.push({ de: el.nome, v }); }
       });
       const treino = treinada ? treinoV : 0;
@@ -423,29 +572,46 @@
     });
     const pericia = (id) => linhasPericia.find((l) => l.id === id) || linhasPericia.find((l) => l.base === id);
 
-    // PV (LB p. 70; classes p. 26–62)
-    let pv = null, pvDet = [];
+    // PV (LB p. 25 e p. 70; classes p. 26–62). Con soma em todos os níveis, retroativa.
+    let pv = null;
+    const pvDet = [];
     if (classe) {
       const con = atributos.con;
       pvDet.push({ de: `${classe.nome} (1º nível)`, v: classe.pv1 }, { de: 'Constituição', v: con });
       let total = classe.pv1 + con;
-      for (let n = 2; n <= nivel; n++) total += Math.max(1, classe.pvNivel + con);
+      // cada nível seguinte dá os PV por nível da sua classe; o 1º nível de uma classe nova também (LB p. 25)
+      classesFicha.forEach(({ classe: c, nivel: nc }) => {
+        const q = c.id === classe.id ? nc - 1 : nc;
+        if (q <= 0) return;
+        const v = q * Math.max(1, c.pvNivel + con);
+        total += v;
+        const cada = `${c.pvNivel} ${con >= 0 ? '+' : '–'} ${Math.abs(con)} Con cada${c.pvNivel + con < 1 ? ', mínimo 1' : ''}`;
+        pvDet.push({ de: prog.multiclasse ? `${c.nome}, ${q} nível${q > 1 ? 'is' : ''}${c.id === classe.id ? ' seguinte' + (q > 1 ? 's' : '') : ''} (${cada})` : `Níveis 2 a ${nivel} (${cada})`, v });
+      });
       efeitos.filter((e) => e.t === 'pv1').forEach((e) => { total += e.v; pvDet.push({ de: e.fonte.nome, v: e.v }); });
-      efeitos.filter((e) => e.t === 'pvNivel').forEach((e) => { total += e.v * nivel; pvDet.push({ de: e.fonte.nome, v: e.v * nivel }); });
+      efeitos.filter((e) => e.t === 'pvNivel').forEach((e) => { const v = e.v * nivelDoEfeito(e); total += v; pvDet.push({ de: e.fonte.nome, v }); });
       efeitos.filter((e) => e.t === 'pvNivelSeguinte').forEach((e) => { if (nivel > 1) { total += e.v * (nivel - 1); pvDet.push({ de: e.fonte.nome, v: e.v * (nivel - 1) }); } });
       efeitos.filter((e) => e.t === 'pvAtr').forEach((e) => { total += atributos[e.a]; pvDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v: atributos[e.a] }); });
       pv = Math.max(1, total);
     }
 
     // PM
-    let pm = null, pmDet = [];
+    let pm = null;
+    const pmDet = [];
     if (classe) {
-      let total = classe.pmNivel * nivel;
-      pmDet.push({ de: classe.nome, v: total });
-      if (atrMagia) { total += atributos[atrMagia]; pmDet.push({ de: `Magias (${ABREV[atrMagia]})`, v: atributos[atrMagia] }); }
+      // some os PM de cada classe (LB p. 25)
+      let total = 0;
+      classesFicha.forEach(({ classe: c, nivel: nc }) => {
+        const v = c.pmNivel * nc;
+        total += v;
+        pmDet.push({ de: nc > 1 || prog.multiclasse ? `${c.nome} (${c.pmNivel} × ${nc} níve${nc > 1 ? 'is' : 'l'})` : c.nome, v });
+      });
+      // o atributo-chave das magias soma nos PM; o mesmo atributo não soma duas vezes (LB p. 183)
+      [...new Set(conjuracoes.map((x) => x.atr))].forEach((a) => { total += atributos[a]; pmDet.push({ de: `Magias (${ABREV[a]})`, v: atributos[a] }); });
       efeitos.filter((e) => e.t === 'pm').forEach((e) => { total += e.v; pmDet.push({ de: e.fonte.nome, v: e.v }); });
-      efeitos.filter((e) => e.t === 'pmNivel').forEach((e) => { total += e.v * nivel; pmDet.push({ de: e.fonte.nome, v: e.v * nivel }); });
+      efeitos.filter((e) => e.t === 'pmNivel').forEach((e) => { const v = e.v * nivelDoEfeito(e); total += v; pmDet.push({ de: e.fonte.nome, v }); });
       efeitos.filter((e) => e.t === 'pmMeioNivel').forEach((e) => { const v = e.v * Math.floor(nivel / 2); if (v) { total += v; pmDet.push({ de: e.fonte.nome, v }); } });
+      efeitos.filter((e) => e.t === 'pmAtr').forEach((e) => { total += atributos[e.a]; pmDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v: atributos[e.a] }); });
       pm = Math.max(0, total);
     }
 
@@ -453,9 +619,14 @@
     let atrDef = 'des';
     const alternativo = efeitos.find((e) => e.t === 'defesaAtrAlternativo');
     if (alternativo && atributos[alternativo.a] > atributos.des) atrDef = alternativo.a;
-    const valorAtrDef = pesada ? 0 : atributos[atrDef];
-    let bonusArmadura = armadura ? armadura.dados.defesa : 0;
-    let bonusEscudo = escudo ? escudo.dados.defesa + somar('escudoBonus') : 0;
+    let valorAtrDef = atributos[atrDef];
+    if (pesada) {
+      // armadura pesada não soma atributo, salvo Armadura Brilhante (Car)
+      const brilhante = efeitos.find((e) => e.t === 'defesaAtrPesada');
+      if (brilhante && atributos[brilhante.a] > 0) { atrDef = brilhante.a; valorAtrDef = atributos[brilhante.a]; } else { atrDef = null; valorAtrDef = 0; }
+    }
+    const bonusArmadura = armadura ? armadura.dados.defesa : 0;
+    const bonusEscudo = escudo ? escudo.dados.defesa + somar('escudoBonus') : 0;
     let defOutros = 0;
     const defDet = [];
     efeitos.filter((e) => e.t === 'defesa').forEach((e) => { defOutros += e.v; defDet.push({ de: e.fonte.nome, v: e.v }); });
@@ -464,8 +635,7 @@
       const v = Math.max(0, Math.min(atributos[e.a], nivel));
       if (v) { defOutros += v; defDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v }); }
     });
-    if (pesada) efeitos.filter((e) => e.t === 'defesaArmaduraPesada').forEach((e) => { defOutros += e.v; defDet.push({ de: e.fonte.nome, v: e.v }); });
-    const defesa = { total: 10 + valorAtrDef + bonusArmadura + bonusEscudo + defOutros, atributo: pesada ? null : atrDef, valorAtributo: valorAtrDef, armadura: bonusArmadura, escudo: bonusEscudo, outros: defOutros, detalhes: defDet, nomeArmadura: armadura && armadura.nome, nomeEscudo: escudo && escudo.nome, penalidade: penArmadura };
+    const defesa = { total: 10 + valorAtrDef + bonusArmadura + bonusEscudo + defOutros, atributo: atrDef, valorAtributo: valorAtrDef, armadura: bonusArmadura, escudo: bonusEscudo, outros: defOutros, detalhes: defDet, nomeArmadura: armadura && armadura.nome, nomeEscudo: escudo && escudo.nome, penalidade: penArmadura };
 
     // deslocamento (LB p. 71)
     const baseDesl = efeitos.filter((e) => e.t === 'deslocBase').reduce((m, e) => e.v, 9);
@@ -478,6 +648,9 @@
     const ataqueGeral = somar('ataque');
     const danoCorpo = somar('danoCorpo');
     const danoArco = somar('danoArco');
+    const danoTodos = somar('danoTodos');
+    const critMais = somar('criticoCorpo');
+    const danoAtrLim = efeitos.filter((e) => e.t === 'danoAtrLimitado');
     const arcosSimples = tem('arcosSimples');
     const acuidade = tem('acuidade');
     const penMarcialExotica = somar('penalidadeMarcialExotica');
@@ -490,78 +663,139 @@
       const arremesso = props.includes('arremesso');
       let atrAtaque = distancia ? 'des' : 'for';
       let atrDano = distancia ? (arremesso || props.includes('somaFor') ? 'for' : null) : 'for';
-      const podeDes = !distancia && (props.includes('ligeira') || (acuidade && (w.empunhadura === 'leve' || props.includes('agil'))));
-      if (podeDes && atributos.des > atributos.for) { atrAtaque = 'des'; if (acuidade && (w.empunhadura === 'leve' || props.includes('agil'))) atrDano = 'des'; }
+      const leveOuAgil = w.empunhadura === 'leve' || props.includes('agil');
+      const podeDes = !distancia && (props.includes('ligeira') || (acuidade && leveOuAgil));
+      if (podeDes && atributos.des > atributos.for) { atrAtaque = 'des'; if (acuidade && leveOuAgil) atrDano = 'des'; }
       const pericia_ = distancia ? pontaria : luta;
       let teste = pericia_.total - atributos[pericia_.atributo] + atributos[atrAtaque];
       const notas = [];
       teste += ataqueGeral;
-      const proficiente = w.proficiencia === 'simples' || w.proficiencia === 'natural' || prof.has(w.proficiencia) || prof.has(w.id) || (arcosSimples && i.dados.arco) || (w.proficiencia === 'exotica' && false);
+      const proficiente = w.proficiencia === 'simples' || w.proficiencia === 'natural' || prof.has(w.proficiencia) || prof.has(w.id) || (arcosSimples && i.dados.arco);
       if (!proficiente) { teste -= 5; notas.push('não proficiente –5'); }
       if (penMarcialExotica && (w.proficiencia === 'marcial' || w.proficiencia === 'exotica') && !(arcosSimples && w.arco)) { teste += penMarcialExotica; notas.push('Primitivo –5'); }
       if (props.includes('desbalanceada')) { teste -= 2; notas.push('desbalanceada –2'); }
       let danoBonus = atrDano ? atributos[atrDano] : 0;
       if (!distancia) danoBonus += danoCorpo;
       if (w.arco) danoBonus += danoArco;
+      danoBonus += danoTodos;
+      danoAtrLim.forEach((e) => {
+        const vale = e.arma === 'distancia' ? distancia : !distancia && leveOuAgil;
+        const v = vale ? Math.max(0, Math.min(atributos[e.a], nivel)) : 0;
+        if (v) { danoBonus += v; notas.push(`${e.fonte.nome} +${v}`); }
+      });
       efeitos.filter((e) => e.t === 'armaBonus' && e.arma === w.id).forEach((e) => { teste += e.ataque || 0; danoBonus += e.dano || 0; });
       const dano = w.dano + (danoBonus ? (danoBonus > 0 ? '+' : '') + danoBonus : '');
+      let critico = w.critico || 'x2';
+      if (critMais && (!distancia || arremesso)) critico = aumentarMultiplicador(critico, critMais);
       if (props.includes('arremessavel')) notas.push(`arremesso: Pontaria ${sinal(pontaria.total - atributos[pontaria.atributo] + atributos.des + ataqueGeral)}`);
       return {
-        nome: i.nome, teste, testeTexto: sinal(teste), dano, critico: w.critico || 'x2', alcance: w.alcance || (i.natural ? '—' : '—'),
+        nome: i.nome, teste, testeTexto: sinal(teste), dano, critico, alcance: w.alcance || '—',
         tipo: w.tipo || '', espacos: i.espacosUn, notas, distancia,
       };
     });
 
-    // magias
+    // magias (LB p. 129–132 e páginas das classes). Multiclasse: cada classe com sua lista, seu círculo,
+    // suas magias conhecidas e limite de PM igual ao nível nela (LB p. 181); a CD usa o nível de personagem (p. 184).
     const magiasConhecidas = [];
     const cdBase = 10 + Math.floor(nivel / 2);
     const cdArcana = somar('cdArcana');
-    const listaClasse = listaDeMagiasDaClasse(estado, classe);
+    const cdFortalecida = tem('cdMagiaFortalecida') ? (circuloMax >= 4 ? 2 : 1) : 0;
     const tradicao = fontes.find((f) => f.tipo === 'tradicao');
-    if (classe && classe.magias) {
-      const qtd = classe.magias.iniciais + (tradicao && tradicao.tradicao.magiasExtras ? tradicao.tradicao.magiasExtras : 0);
-      const escolhidas = (estado.magias || []).filter((id) => d.magias[id]);
-      escolhidas.forEach((id) => {
+    // efeitos de magia vindos de uma classe valem para ela; os outros, para a primeira classe que lança magias
+    const daConjuracao = (t, cj, i) => efeitos.filter((e) => e.t === t && (e.fonte.classeId ? e.fonte.classeId === cj.classe.id : i === 0)).reduce((s, e) => s + (e.v || 0), 0);
+    conjuracoes.forEach((cj, i) => {
+      const c = cj.classe;
+      cj.lista = listaDeMagiasDaClasse(estado, c, cj.circuloMax);
+      cj.qtd = magiasDaClasseNoNivel(c, cj.nivel) + (c.id === 'mago' && tradicao && tradicao.tradicao.magiasExtras ? tradicao.tradicao.magiasExtras : 0) + daConjuracao('magiasExtras', cj, i);
+      cj.foraPermitidas = daConjuracao('magiasForaLista', cj, i);
+      cj.cd = cdBase + atributos[cj.atr] + (c.magias.tipo === 'arcana' ? cdArcana : 0) + cdFortalecida;
+      cj.limitePM = cj.nivel;
+      cj.escolhidas = magiasEscolhidasDe(estado, c.id).filter((id) => d.magias[id]);
+      const quando = prog.multiclasse ? `com ${cj.nivel} níve${cj.nivel > 1 ? 'is' : 'l'} de ${c.nome.toLowerCase()}` : `no ${nivel}º nível`;
+      const deQuem = conjuracoes.length > 1 ? ` de ${c.nome.toLowerCase()}` : '';
+      let foraUsadas = 0;
+      cj.escolhidas.forEach((id) => {
         const m = d.magias[id];
-        const atr = atrMagia;
-        magiasConhecidas.push({ id, nome: m.nome, circulo: m.circulo || 1, custo: CUSTO_CIRCULO[m.circulo || 1], atributo: atr, cd: cdBase + atributos[atr] + (classe.magias.tipo === 'arcana' ? cdArcana : 0), de: classe.nome, magia: m });
-        if (listaClasse && !listaClasse.ids.includes(id)) avisos.push(`${m.nome} não está na lista de magias de 1º círculo de ${listaClasse.nome}.`);
+        const circ = m.circulo || 1;
+        const naLista = !cj.lista || cj.lista.ids.includes(id);
+        if (magiasConhecidas.find((x) => x.id === id)) avisos.push(`${m.nome} foi escolhida em duas classes; troque uma delas no passo Magias.`);
+        magiasConhecidas.push({ id, nome: m.nome, circulo: circ, custo: CUSTO_CIRCULO[circ], atributo: cj.atr, cd: cj.cd, de: c.nome, classeId: c.id, magia: m, foraDaLista: !naLista });
+        if (circ > cj.circuloMax) avisos.push(`${m.nome} é de ${circ}º círculo; ${quando} você lança até o ${cj.circuloMax}º.`);
+        else if (!naLista && cj.lista) {
+          foraUsadas++;
+          if (foraUsadas > cj.foraPermitidas) avisos.push(`${m.nome} não está na lista de magias de ${cj.lista.nome}.`);
+        }
       });
       // Tradição Elemental: não aprende magias de dano dos outros tipos (LB p. 55)
-      const elemento = tradicao && tradicao.tradicao.id === 'elemental' ? E['tradicao:elemento'] : null;
-      if (elemento) escolhidas.forEach((id) => {
+      const elemento = c.id === 'mago' && tradicao && tradicao.tradicao.id === 'elemental' ? E['tradicao:elemento'] : null;
+      if (elemento) cj.escolhidas.forEach((id) => {
         const te = tiposElementais(d.magias[id]);
         const outros = te.tipos.filter((t) => t !== elemento);
         if (outros.length && !te.escolhaLivre) avisos.push(`${d.magias[id].nome} causa dano de ${outros.join(' e ')}; a Tradição Elemental (${elemento}) não aprende essa magia (LB p. 55).`);
       });
-      if (escolhidas.length < qtd) pendencias.push({ passo: 'magias', texto: `Escolha ${qtd - escolhidas.length} magia(s) de 1º círculo` });
-      if (escolhidas.length > qtd) avisos.push(`Você escolheu ${escolhidas.length} magias, mas começa com ${qtd}.`);
-    }
+      if (cj.escolhidas.length < cj.qtd) pendencias.push({ passo: 'magias', texto: `Escolha ${cj.qtd - cj.escolhidas.length} magia(s)${deQuem}` });
+      if (cj.escolhidas.length > cj.qtd) avisos.push(`Você escolheu ${cj.escolhidas.length} magias${deQuem}, mas conhece ${cj.qtd} ${quando}.`);
+    });
+    const cj0 = conjuracoes[0] || null;
+    const qtdMagias = cj0 ? cj0.qtd : 0;
+    const magiasForaPermitidas = cj0 ? cj0.foraPermitidas : somar('magiasForaLista');
     efeitos.filter((e) => e.t === 'magia').forEach((e) => {
       const m = d.magias[e.id];
       if (!m) return;
       if (magiasConhecidas.find((x) => x.id === e.id)) avisos.push(`${m.nome} já vem de ${e.fonte.nome}; troque essa escolha de magia de classe.`);
-      const arcanaFonte = /arcana/.test((e.fonte.escolhas.find((x) => x.tipo === 'magia') || {}).tipoMagia || '') || e.fonte.chave.startsWith('mutacao');
-      magiasConhecidas.push({ id: e.id, nome: m.nome, circulo: m.circulo || 1, custo: CUSTO_CIRCULO[m.circulo || 1], atributo: e.atr, cd: cdBase + atributos[e.atr] + (arcanaFonte ? cdArcana : 0), de: e.fonte.nome, magia: m });
+      const arcanaFonte = /arcana/.test((e.fonte.escolhas.find((x) => x.tipo === 'magia') || {}).tipoMagia || '') || e.fonte.chave.startsWith('mutacao') || (e.fonte.poder && e.fonte.poder.id === 'truque-magico');
+      magiasConhecidas.push({ id: e.id, nome: m.nome, circulo: m.circulo || 1, custo: CUSTO_CIRCULO[m.circulo || 1], atributo: e.atr, cd: cdBase + atributos[e.atr] + (arcanaFonte ? cdArcana : 0), de: e.fonte.nome, magia: m, concedida: true });
     });
     const cdVontade = efeitos.find((e) => e.t === 'cdVontadeAtr');
+    const cdMagiasClasse = cj0 ? cj0.cd : null;
 
-    // poderes escolhidos: pré-requisitos
+    // poderes escolhidos: pré-requisitos conferidos no nível em que cada um foi escolhido
     const poderes = fontes.filter((f) => f.tipo === 'poder');
-    const fParcial = { atributos, treinadas, nivel, classe, prof, conjurador, circuloMax, poderesIds: poderes.map((p) => p.poder.id) };
+    const magiasIds = magiasConhecidas.map((m) => m.id);
+    const idsDePoder = (k) => fontes.filter((f) => (f.tipo === 'poder' || f.tipo === 'mutacao') && ((f.nivelVaga || 1) < k || (f.nivelVaga || 1) === 1)).map((f) => (f.tipo === 'poder' ? f.poder.id : f.chave.replace('mutacao.', '')));
+    function contextoNoNivel(k) {
+      const atrs = { ...atributos };
+      // aumentos de atributo escolhidos neste nível ou depois ainda não valiam
+      efeitos.filter((e) => e.t === 'atr' && e.fonte.nivelVaga && e.fonte.nivelVaga >= k).forEach((e) => { atrs[e.a] -= e.v; });
+      // níveis de classe que o personagem tinha ao chegar ao nível k
+      const niveisClasse = Object.fromEntries(prog.ordem.map((cid) => [cid, prog.noNivel(cid, k)]));
+      const lancadoras = prog.ordem.filter((cid) => d.classesPorId[cid].magias && niveisClasse[cid] > 0);
+      return {
+        atributos: atrs, treinadas, nivel: k, classe: d.classesPorId[prog.porNivel[k]] || classe, niveisClasse, prof,
+        conjurador: lancadoras.length > 0, circuloMax: lancadoras.reduce((m, cid) => Math.max(m, circuloNoNivel(d.classesPorId[cid], niveisClasse[cid])), 0),
+        poderesIds: idsDePoder(k), magiasIds, escolhas: E,
+      };
+    }
     poderes.forEach((p) => {
-      const r = avaliarPreRequisito(p.poder.preRequisito, fParcial, p.poder.id);
+      const k = p.nivelVaga || 1;
+      const r = avaliarPreRequisito(p.poder.preRequisito, contextoNoNivel(k), p.poder.id);
       p.preReq = r;
-      if (r.ok === false) avisos.push(`${p.poder.nome}: pré-requisito não cumprido (${r.faltas.join('; ')}).`);
-      if (p.poder.parametro && !p.param) pendencias.push({ passo: 'poderes', texto: `${p.poder.nome}: escolha ${p.poder.parametro.rotulo.toLowerCase()}` });
+      if (r.ok === false) avisos.push(`${p.poder.nome} (${k}º nível): pré-requisito não cumprido (${r.faltas.join('; ')}).`);
+      if (!parametroCompleto(p.poder, p.param)) pendencias.push({ passo: 'poderes', texto: `${p.poder.nome}: escolha ${p.poder.parametro.rotulo.toLowerCase()}` });
     });
-    const repetidosPoder = poderes.map((p) => p.poder.id + '|' + (p.param || '')).filter((x, i, a) => a.indexOf(x) !== i);
-    repetidosPoder.forEach((x) => avisos.push(`O poder ${d.poderesPorId[x.split('|')[0]].nome} foi escolhido duas vezes.`));
+    // repetições: só poderes que dizem que podem ser escolhidos de novo (LB p. 24)
+    const vistos = {};
+    poderes.forEach((p) => {
+      const id = p.poder.id;
+      const chaveRep = p.poder.repetivel ? id + '|' + JSON.stringify(p.param || '') : id;
+      if (p.poder.repetivel && !p.poder.parametro) return;
+      if (vistos[chaveRep] && id !== 'aumento-de-atributo') avisos.push(`O poder ${p.poder.nome} foi escolhido duas vezes${p.poder.repetivel ? ' com a mesma escolha' : ''}.`);
+      vistos[chaveRep] = true;
+    });
+    // Aumento de Atributo: uma vez por patamar para o mesmo atributo
+    const aumentos = {};
+    poderes.filter((p) => p.poder.id === 'aumento-de-atributo' && p.param).forEach((p) => {
+      const k = patamar(p.nivelVaga || 1) + '|' + p.param;
+      if (aumentos[k]) avisos.push(`Aumento de Atributo em ${NOME_ATR[p.param]} duas vezes no patamar ${patamar(p.nivelVaga || 1)}; o limite é uma vez por patamar.`);
+      aumentos[k] = true;
+    });
+    // vagas de poder por nível ainda vazias
+    vagasNivel.forEach((k) => { const v = E[chaveVaga(k)]; if (!v || !v.id) pendencias.push({ passo: 'poderes', texto: `Poder do ${k}º nível` }); });
 
     // pendências de escolhas
     fontes.forEach((f) => f.escolhas.forEach((e) => {
       const v = E[e.chave];
-      const passo = f.tipo === 'origem' ? 'origem' : f.tipo.startsWith('habilidade-raca') || f.tipo === 'raca' || f.tipo === 'mutacao' ? 'raca' : f.tipo === 'classe' || f.tipo === 'tradicao' ? 'classe' : 'poderes';
+      const passo = f.tipo === 'origem' ? 'origem' : f.tipo.startsWith('habilidade-raca') || f.tipo === 'raca' || f.tipo === 'mutacao' ? 'raca' : ['classe', 'tradicao', 'habilidade-classe'].includes(f.tipo) ? 'classe' : 'poderes';
       const faltando = () => pendencias.push({ passo: e.tipo === 'poder' ? 'poderes' : e.tipo === 'versatil' ? 'pericias' : e.tipo === 'especialista' ? 'pericias' : e.tipo === 'itemLivre' ? 'equipamento' : e.tipo === 'origemExtra' ? 'origem' : passo, texto: e.rotulo || (e.tipo === 'origemExtra' ? 'Longa Infância: escolha a segunda origem' : f.nome) });
       if (e.tipo === 'atributos') { if (!v || v.length < e.quantidade) faltando(); }
       else if (e.tipo === 'pericias') { if (!v || v.length < e.quantidade) faltando(); }
@@ -607,7 +841,7 @@
       if (!eqE.armaSimples) pendencias.push({ passo: 'equipamento', texto: 'Escolha uma arma simples' });
       if (prof.has('marcial') && !eqE.armaMarcial) pendencias.push({ passo: 'equipamento', texto: 'Escolha uma arma marcial' });
       if (!classe.semArmadura && !eqE.armadura) pendencias.push({ passo: 'equipamento', texto: 'Escolha a armadura inicial' });
-      if (eqE.dinheiroInicial == null || eqE.dinheiroInicial === '') pendencias.push({ passo: 'equipamento', texto: 'Role ou anote os 4d6 PP iniciais' });
+      if (nivel === 1 && (eqE.dinheiroInicial == null || eqE.dinheiroInicial === '')) pendencias.push({ passo: 'equipamento', texto: 'Role ou anote os 4d6 PP iniciais' });
     }
     const origem = d.origensPorId[estado.origem];
     if (origem) origem.itens.forEach((it, i) => {
@@ -620,31 +854,38 @@
     if (eq.dinheiro < 0) avisos.push(`As compras custam mais do que você tem (faltam ${dec(-eq.dinheiro)} PP).`);
 
     // notas de regra das escolhas
-    if (classe && classe.nota) avisos.push(classe.nota);
+    classesFicha.forEach((x) => { if (x.classe.nota) avisos.push(x.classe.nota); });
     if (origem && origem.nota) avisos.push(origem.nota);
-    if (raca && raca.id === 'elfo' && classe && classe.id === 'mago') avisos.push('Elfo mago: Magia Antiga troca Int por Sab nas magias arcanas; o app soma Sab (e não Int) nos PM. Confira com o mestre.');
+    if (raca && raca.id === 'elfo' && prog.ordem.includes('mago')) avisos.push('Elfo mago: Magia Antiga troca Int por Sab nas magias arcanas; o app soma Sab (e não Int) nos PM. Confira com o mestre.');
+
+    // redução de dano: Couro Duro (Con limitada pelo nível) e habilidades
+    const rdDet = [];
+    const rdFonte = fontes.find((f) => f.rd);
+    if (rdFonte) { const v = Math.max(0, Math.min(atributos[rdFonte.rd], nivel)); if (v) rdDet.push({ de: rdFonte.nome, v }); }
+    efeitos.filter((e) => e.t === 'rd').forEach((e) => rdDet.push({ de: e.fonte.nome, v: e.v }));
+    const rd = rdDet.reduce((s, x) => s + x.v, 0);
 
     // habilidades para a ficha
     const habilidades = fontes.filter((f) => !f.oculta && ['habilidade-raca', 'mutacao', 'habilidade-classe', 'santo', 'tradicao', 'origem', 'poder'].includes(f.tipo));
-    const rdFonte = fontes.find((f) => f.rd);
-    const rd = rdFonte ? Math.max(0, Math.min(atributos[rdFonte.rd], nivel)) : 0;
     const sentidos = [...new Set(efeitos.filter((e) => e.t === 'sentido').map((e) => e.v))];
     const tamanho = (efeitos.find((e) => e.t === 'tamanho') || {}).v || 'Médio';
 
     return {
-      nivel, base, atributos, atrDetalhe, pontosGastos: gastos, pontosTotal: PONTOS_TOTAL,
+      nivel, patamar: patamar(nivel), base, atributos, atrDetalhe, pontosGastos: gastos, pontosTotal: PONTOS_TOTAL,
+      // multiclasse: classes na ordem em que entraram, com o nível em cada uma ("Ladino 3 / Soldado 1")
+      classes: classesFicha, rotuloClasses, multiclasse: prog.multiclasse, progressao: prog, conjuracoes,
       raca, classe, origem, origem2: fontes.find((f) => f.chave === 'origem2') || null, santo: santo ? santo.santo : null, tradicao: tradicao ? tradicao.tradicao : null,
-      fontes, efeitos, treinadas, pericias: linhasPericia, pericia,
-      pv, pvDet, pm, pmDet, limitePM: nivel, defesa, deslocamento, tamanho, sentidos, rd,
+      fontes, efeitos, treinadas, treinoBonus: treinoV, pericias: linhasPericia, pericia,
+      pv, pvDet, pm, pmDet, limitePM: nivel, defesa, deslocamento, tamanho, sentidos, rd, rdDet,
       prof, proficiencias: [...prof].map((p) => PROFICIENCIAS[p] || (d.catalogo[p] || {}).nome || p),
-      ataques, magias: magiasConhecidas, atrMagia, cdBase, cdVontade, conjurador,
-      habilidades, poderes, equipamento: eq, carga, limiteCarga, sobrecarregado, limiteVestidos,
+      ataques, magias: magiasConhecidas, atrMagia, cdBase, cdMagiasClasse, cdVontade, conjurador, circuloMax, qtdMagias, magiasForaPermitidas,
+      habilidades, poderes, vagasNivel, contextoNoNivel, equipamento: eq, carga, limiteCarga, sobrecarregado, limiteVestidos,
       qtdInt, avisos, pendencias,
     };
   }
 
-  /** Lista (ids) das magias de 1º círculo que a classe pode aprender. */
-  function listaDeMagiasDaClasse(estado, classe) {
+  /** Lista (ids) das magias que a classe pode aprender até o círculo indicado (padrão: 1º). */
+  function listaDeMagiasDaClasse(estado, classe, circuloMax) {
     const d = D();
     if (!classe || !classe.magias) return null;
     let listaId = classe.magias.lista;
@@ -653,20 +894,22 @@
     if (listaId === 'tradicao') { listaId = estado.escolhas['classe:tradicao']; nome = (d.tradicoesPorId[listaId] || {}).nome; }
     const lista = d.listas[listaId];
     if (!lista) return null;
-    const ids = magiasDoCirculo(lista, 1, estado.fontes.db);
-    return { id: listaId, nome, ids };
+    const max = circuloMax || Math.max(1, circuloNoNivel(classe, progressao(estado).niveis[classe.id] || 0));
+    const porCirculo = {};
+    for (let c = 1; c <= max; c++) porCirculo[c] = magiasDoCirculo(lista, c, estado.fontes.db);
+    return { id: listaId, nome, ids: Object.values(porCirculo).flat(), porCirculo };
   }
 
   /** Magias de um círculo numa lista. Usa o círculo do cabeçalho da magia quando a lista diverge (erratas do livro). */
   function magiasDoCirculo(lista, circulo, comDB) {
     const d = D();
     const todas = Object.entries(lista.circulos).flatMap(([c, ids]) => ids.map((id) => ({ id, c: Number(c) })));
-    return todas.filter(({ id, c }) => {
+    return [...new Set(todas.filter(({ id, c }) => {
       const m = d.magias[id];
       if (!m) return false;
       if (!comDB && m.fonte === 'DB') return false;
       return (m.circulo || c) === circulo;
-    }).map((x) => x.id);
+    }).map((x) => x.id))];
   }
 
   /** Tipos de dano elemental que uma magia causa (tradição Elemental, LB p. 55). */
@@ -684,8 +927,9 @@
   }
 
   G.regras = {
-    ATRS, NOME_ATR, ABREV, CUSTO_PONTOS, PONTOS_TOTAL, CUSTO_CIRCULO, OFICIOS, PROFICIENCIAS,
-    converterRolagem, pontosGastos, atributosBase, treinoBonus, sinal, rolar,
+    ATRS, NOME_ATR, ABREV, CUSTO_PONTOS, PONTOS_TOTAL, CUSTO_CIRCULO, OFICIOS, PROFICIENCIAS, NIVEL_MAX,
+    converterRolagem, pontosGastos, atributosBase, treinoBonus, sinal, rolar, patamar, nivelDe, chaveVaga, progressao, vagasDaProgressao, magiasEscolhidasDe,
+    circuloNoNivel, magiasDaClasseNoNivel, dinheiroInicialDoNivel, parametroCompleto,
     estadoNovo, calcular, coletarFontes, avaliarPreRequisito, listaDeMagiasDaClasse, magiasDoCirculo, tiposElementais, nomePericia, rotuloParametro,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

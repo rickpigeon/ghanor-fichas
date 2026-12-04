@@ -47,23 +47,34 @@
   }).filter(Boolean);
 
   // ---- classes ----
+  // "*[Mágico]*" no fim do pré-requisito é o símbolo de efeito mágico, não uma condição.
+  const MAGICO = /\.?\s*\*{1,2}\[m[áa]gico\]\*{1,2}\.?/gi;
+  const limparPreReq = (s) => (s ? s.replace(MAGICO, '').replace(/\s+$/, '').replace(/\.$/, '') || null : null);
+  const REPETIVEL = /pode escolher este poder (várias|quantas|outras) vezes/i;
   const classes = Object.keys(mec.classes).map((id) => {
     const t = ger.classes[id];
     const m = mec.classes[id];
-    const nivel1 = Object.keys(m.nivel1).map((hid) => {
+    const habilidades = Object.entries(m.habilidades).map(([hid, hm]) => {
       const h = t.habilidades.find((x) => x.id === hid);
-      if (!h) problemas.push(`classe ${id}: habilidade de 1º nível sem texto "${hid}"`);
-      return { ...(h || { id: hid, nome: hid }), resumo: m.nivel1[hid] };
-    });
+      if (!h) problemas.push(`classe ${id}: habilidade sem texto "${hid}"`);
+      return { ...(h || { id: hid, nome: hid }), ...hm, id: hid };
+    }).sort((a, b) => a.desde - b.desde);
+    t.habilidades.forEach((h) => { if (!m.habilidades[h.id]) problemas.push(`classe ${id}: habilidade sem progressão "${h.id}"`); });
+    const poderesClasse = t.poderes.map((p) => ({
+      ...p, grupo: 'classe', classe: id, preRequisito: limparPreReq(p.preRequisito), magico: /\[m[áa]gico\]/i.test((p.preRequisito || '') + ' ' + p.texto),
+      efeitos: mec.poderesClasse[p.id] || [], parametro: mec.poderesClasseParametro[p.id] || null, repetivel: REPETIVEL.test(p.texto),
+    }));
     const c = {
       ...m, id, nome: t.nome, descricao: t.descricao,
       fixas: listaNomes(m.fixas), ou: (m.ou || []).map(listaNomes), lista: listaNomes(m.lista),
-      nivel1, escolhas: m.escolhas || [], efeitos: m.efeitos || [],
-      habilidadesTodas: t.habilidades, poderesClasse: t.poderes,
+      habilidades, escolhas: m.escolhas || [], efeitos: m.efeitos || [],
+      poderesClasse, poderesClassePorId: porId(poderesClasse),
     };
     [...c.fixas, ...c.ou.flat(), ...c.lista].forEach((p) => checarPericia(p, 'classe ' + id));
     return c;
   });
+  const idsPoderClasse = new Set(classes.flatMap((c) => c.poderesClasse.map((p) => p.id)));
+  Object.keys(mec.poderesClasse).concat(Object.keys(mec.poderesClasseParametro)).forEach((k) => { if (!idsPoderClasse.has(k)) problemas.push('efeito de poder de classe sem poder: ' + k); });
 
   // ---- origens ----
   const origens = Object.values(ger.origens).map((t) => {
@@ -93,13 +104,14 @@
   const verMagia = (e, onde) => { if (e.t === 'magia' && !magias[e.id]) problemas.push(`${onde}: magia desconhecida "${e.id}"`); };
   racas.forEach((r) => { r.habilidades.forEach((h) => (h.efeitos || []).forEach((e) => verMagia(e, 'raça ' + r.id))); (r.mutacoes || []).forEach((x) => (x.efeitos || []).forEach((e) => verMagia(e, 'mutação ' + x.id))); });
   santos.forEach((s) => s.efeitos.forEach((e) => verMagia(e, 'santo ' + s.id)));
+  classes.forEach((c) => c.poderesClasse.forEach((p) => p.efeitos.forEach((e) => verMagia(e, 'poder ' + p.id))));
 
   G.dados = {
     pericias, periciasPorId, magias, listas, armas, armaduras: ger.armaduras, itens: ger.itens, catalogo,
     racas, racasPorId: porId(racas), classes, classesPorId: porId(classes), origens, origensPorId: porId(origens),
     santos, santosPorId: porId(santos), tradicoes, tradicoesPorId: porId(tradicoes),
     poderes, poderesPorId: porId(poderes),
-    kitInicial: mec.kitInicial, armadurasIniciais: mec.armadurasIniciais,
+    kitInicial: mec.kitInicial, armadurasIniciais: mec.armadurasIniciais, dinheiroPorNivel: mec.dinheiroPorNivel, terrenos: mec.terrenos,
     problemas, slug, semAcento,
   };
   if (problemas.length && raiz.console) console.warn('[ghanor-fichas] problemas nos dados:\n' + problemas.join('\n'));

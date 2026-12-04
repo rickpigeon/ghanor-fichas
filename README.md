@@ -14,13 +14,28 @@ Abra o `index.html` num navegador atual (testado no Edge). Não precisa instalar
 
 ## O que cobre
 
-- **Livro básico:** as 7 raças, as 11 classes (com os 5 santos e as 5 tradições arcanas), as 30 origens, as 27 perícias, os poderes gerais com conferência de pré-requisitos, o equipamento inicial, a loja e as magias de 1º círculo de cada lista.
+- **Livro básico:** as 7 raças, as 11 classes (com os 5 santos e as 5 tradições arcanas), as 30 origens, as 27 perícias, os poderes gerais e de classe com conferência de pré-requisitos, o equipamento inicial, a loja e as magias de todos os círculos de cada lista.
+- **Do 1º ao 20º nível** (escolha no Início ou com o − / + do painel). O nível muda:
+  - PV (Con em todos os níveis, mínimo 1 por nível) e PM;
+  - metade do nível e treino nas perícias (+2/+4/+6);
+  - as habilidades da tabela de cada classe, com os valores do nível (Fúria, Ataque Furtivo, Redução de Dano, Esquiva Sagaz…) e as escolhas que elas pedem (Explorador, Caminho do Cavaleiro, Estratégia de Defesa);
+  - uma vaga de poder por nível a partir do 2º: poder de classe, poder geral ou, para o aberrante, mutação. O pré-requisito é conferido no nível da vaga, e o Aumento de Atributo só vale uma vez por patamar para o mesmo atributo;
+  - magias conhecidas, círculo máximo, CD e limite de PM;
+  - o dinheiro inicial, pela Tabela 3-1 em vez dos 4d6 PP (o Aristocrata soma os 300 PP × nível de cada nível).
+- **Multiclasse** (LB p. 25), no passo Classe, em "Classe de cada nível": o 1º nível é da classe escolhida na lista e cada nível seguinte pode ser de outra classe. O app aplica:
+  - PV: o 1º nível de uma classe nova dá os PV de nível seguinte (+Con), não os iniciais; os PM das classes se somam;
+  - perícias e proficiências só da classe do 1º nível;
+  - as habilidades de cada classe pelo nível nela (Ataque Furtivo de ladino 3 é 2d6, mesmo num personagem de 5º nível);
+  - vaga de poder de classe a partir do 2º nível naquela classe (o nível que abre uma classe nova não tem vaga), e pré-requisitos como "6º nível de ladino" contam só os níveis nessa classe;
+  - magias separadas por classe, cada uma com sua lista, quantidade e círculo; o limite de PM de magias e habilidades de classe é o nível na classe (LB p. 181), e a CD usa o nível de personagem (LB p. 184). Um atributo de magia soma aos PM uma vez só, mesmo com duas classes que o usam;
+  - na ficha em PDF, o campo Classe fica "Ladino 3 / Soldado 2" e o anexo traz uma seção por classe.
 - **Dragão Brasil Especial Ghanor** (pode ser desligada no passo Início): raças cambionte e nefilim, tradição Primal, os santos Cyrilla, Lara, N e Ruff e as 7 magias novas.
 - Atributos por compra de pontos, por rolagem (4d6, descartando o menor, com a regra da soma mínima 6) ou por valores livres.
 
 ## Limites desta versão
 
-- Só **1º nível**. Subir de nível, poderes de classe (a partir do 2º) e as distinções da Dragão Brasil (a partir do 5º) ficam para depois.
+- As **distinções** da Dragão Brasil ainda não estão no app.
+- Companheiro animal, familiar, forma selvagem e outros poderes que criam fichas à parte entram só como texto.
 - Alguns efeitos são situacionais e entram na ficha só como texto, sem conta: Fúria, Foco em Perícia, Especialista do ladino e afins.
 - As duas perícias do Amnésico são "à escolha do mestre": o app deixa marcar, mas o mestre decide.
 

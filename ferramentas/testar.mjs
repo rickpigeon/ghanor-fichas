@@ -146,5 +146,172 @@ caso('Raças da Dragão Brasil', () => {
   igual('Nefilim +2 em Fortitude', g.pericia('fortitude').outros, 2);
 });
 
+caso('Anão bárbaro de 5º nível', () => {
+  const e = R.estadoNovo();
+  e.nivel = 5;
+  e.atributos.base = { for: 3, des: 2, con: 2, int: 0, sab: 1, car: 1 }; // 4+2+2+0+1+1 = 10
+  e.raca = 'anao'; e.classe = 'barbaro'; e.origem = 'escudeiro';
+  e.escolhas['classe:pericias'] = ['atletismo', 'iniciativa', 'intimidacao', 'percepcao'];
+  e.escolhas['int:pericias'] = ['sobrevivencia'];
+  e.equipamento = { ...e.equipamento, armaSimples: 'lanca', armaMarcial: 'espada-longa', armadura: 'couro-batido', origem: { 0: 1 } };
+  let f = R.calcular(e);
+  igual('atributos com anão', [f.atributos.for, f.atributos.con], [3, 4]);
+  // 24 + Con 4 no 1º; 4 níveis × (6 + 4); Moldado nas Rochas +1 por nível
+  igual('PV no 5º nível', f.pv, 24 + 4 + 4 * 10 + 5);
+  igual('PM no 5º nível (3 × 5)', f.pm, 15);
+  igual('patamar', f.patamar, 'Veterano');
+  igual('RD do bárbaro no 5º', f.rd, 2);
+  igual('Luta: ½ nível 2 + For 3 + treino 2', f.pericia('luta').total, 7);
+  igual('Instinto Selvagem soma +1 em Percepção', f.pericia('percepcao').detalhes.find((x) => x.de === 'Instinto Selvagem').v, 1);
+  igual('dinheiro do 5º nível sem 4d6', f.equipamento.partesDinheiro[0].v, 2000);
+  igual('sem pendência de 4d6 acima do 1º nível', f.pendencias.some((p) => /4d6/.test(p.texto)), false);
+  igual('quatro vagas de poder pendentes', f.pendencias.filter((p) => /^Poder do \d+º nível$/.test(p.texto)).length, 4);
+  igual('Aumento de Atributo existe para o bárbaro', !!D.classesPorId.barbaro.poderesClassePorId['aumento-de-atributo'], true);
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'classe', id: 'aumento-de-atributo', param: 'for' };
+  e.escolhas[R.chaveVaga(3)] = { fonte: 'classe', id: 'aumento-de-atributo', param: 'for' };
+  e.escolhas[R.chaveVaga(4)] = { fonte: 'geral', id: 'vitalidade' };
+  e.escolhas[R.chaveVaga(5)] = { fonte: 'classe', id: 'aumento-de-atributo', param: 'con' };
+  f = R.calcular(e);
+  igual('For com dois aumentos', f.atributos.for, 5);
+  igual('aviso de aumento repetido no mesmo patamar', f.avisos.some((a) => /Aumento de Atributo em Força duas vezes no patamar Iniciante/.test(a)), true);
+  igual('aumento da Con no 5º muda PV de todos os níveis', f.pv, 24 + 5 + 4 * 11 + 5 + (D.poderesPorId.vitalidade ? f.pvDet.filter((x) => x.de === 'Vitalidade').reduce((s, x) => s + x.v, 0) : 0));
+  igual('no 3º nível o aumento do 5º ainda não valia', f.contextoNoNivel(3).atributos.con, 4);
+  igual('no 3º nível o aumento do 2º já valia', f.contextoNoNivel(3).atributos.for, 4);
+  igual('nenhuma vaga pendente', f.pendencias.some((p) => /^Poder do/.test(p.texto)), false);
+  e.nivel = 7;
+  f = R.calcular(e);
+  igual('treino +4 no 7º nível', f.pericia('luta').treino, 4);
+  igual('vagas 6 e 7 pendentes', f.pendencias.filter((p) => /^Poder do [67]º nível$/.test(p.texto)).length, 2);
+  e.nivel = 11;
+  f = R.calcular(e);
+  igual('RD do bárbaro no 11º', f.rd, 6);
+});
+
+caso('Humano mago (Erudita) de 5º nível', () => {
+  const e = R.estadoNovo();
+  e.nivel = 5;
+  e.atributos.base = { for: -1, des: 2, con: 2, int: 4, sab: 1, car: 0 };
+  e.raca = 'humano'; e.classe = 'mago'; e.origem = 'estudioso';
+  e.escolhas['raca:atributos'] = ['int', 'des', 'con'];
+  e.escolhas['classe:tradicao'] = 'erudita';
+  let f = R.calcular(e);
+  igual('círculo máximo no 5º', f.circuloMax, 2);
+  igual('magias conhecidas: 3 + 4 níveis + Erudita', f.qtdMagias, 8);
+  igual('PM: 5 × 5 + Int 5', f.pm, 30);
+  const lista = R.listaDeMagiasDaClasse(e, f.classe);
+  igual('lista traz o 2º círculo', lista.porCirculo[2].length > 0, true);
+  e.magias = [lista.porCirculo[2][0]];
+  e.nivel = 1;
+  f = R.calcular(e);
+  igual('magia de 2º círculo no 1º nível gera aviso', f.avisos.some((a) => /2º círculo; no 1º nível/.test(a)), true);
+  igual('CD sobe com o nível', R.calcular({ ...e, nivel: 6 }).cdBase, 13);
+});
+
+caso('Cavaleiro bastião e soldado de choque', () => {
+  const e = R.estadoNovo();
+  e.nivel = 5;
+  e.atributos.base = { for: 3, des: 0, con: 3, int: 0, sab: 1, car: 0 };
+  e.raca = 'humano'; e.classe = 'cavaleiro'; e.origem = 'escudeiro';
+  e.escolhas['classe.caminho-do-cavaleiro:caminho'] = 'bastião';
+  e.equipamento = { ...e.equipamento, armaSimples: 'lanca', armaMarcial: 'espada-longa', armadura: 'brunea', origem: { 0: 1 } };
+  let f = R.calcular(e);
+  igual('Bastião com armadura pesada: RD 5', f.rd, 5);
+  e.equipamento.armadura = 'couro-batido';
+  f = R.calcular(e);
+  igual('Bastião sem armadura pesada: sem RD', f.rd, 0);
+  e.escolhas['classe.caminho-do-cavaleiro:caminho'] = 'montaria';
+  f = R.calcular(e);
+  igual('Montaria vira item', f.equipamento.itens.some((i) => /Cavalo de guerra veterano/.test(i.nome)), true);
+  delete e.escolhas['classe.caminho-do-cavaleiro:caminho'];
+  f = R.calcular(e);
+  igual('Caminho do Cavaleiro sem escolha vira pendência no passo Classe', f.pendencias.some((p) => p.passo === 'classe' && /Caminho/.test(p.texto)), true);
+  e.nivel = 2;
+  f = R.calcular(e);
+  igual('Caminho do Cavaleiro só a partir do 5º', f.pendencias.some((p) => /Caminho/.test(p.texto)), false);
+});
+
+caso('Aberrante troca poder de classe por mutação', () => {
+  const e = R.estadoNovo();
+  e.nivel = 3;
+  e.atributos.base = { for: 2, des: 2, con: 2, int: 0, sab: 1, car: 2 };
+  e.raca = 'aberrante'; e.classe = 'ladino'; e.origem = 'amnesico';
+  e.escolhas['raca.mutacoes:mutacoes'] = ['ascetico', 'couro-rochoso', 'mordida', 'veloz'];
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'mutacao', id: 'musculoso' };
+  let f = R.calcular(e);
+  igual('mutação do 2º nível soma For', f.atributos.for, 3);
+  igual('mutação do 2º nível marcada com a vaga', f.fontes.find((x) => x.chave === 'mutacao.musculoso').nivelVaga, 2);
+  igual('ataque furtivo no 3º nível', f.fontes.find((x) => x.chave === 'classe.ataque-furtivo').resumo.includes('2d6'), true);
+  e.escolhas[R.chaveVaga(3)] = { fonte: 'mutacao', id: 'ascetico' };
+  f = R.calcular(e);
+  igual('mutação repetida não soma duas vezes', f.atributos.sab, 1 + 1);
+});
+
+caso('Multiclasse: Helat, ladina 3 / soldada 1 (LB p. 25)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 4;
+  e.atributos.base = { for: 1, des: 3, con: 2, int: 1, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'ladino'; e.origem = 'amnesico';
+  e.escolhas['raca:atributos'] = ['for', 'sab', 'car'];
+  e.classeNoNivel = { 4: 'soldado' };
+  let f = R.calcular(e);
+  igual('rótulo das classes', f.rotuloClasses, 'Ladino 3 / Soldado 1');
+  igual('nível de personagem é a soma', f.nivel, 4);
+  // 12 + Con 2 no 1º de ladino; 2 × (3 + 2) nos seguintes; o 1º de soldado dá 5 + 2, não 20
+  igual('PV: 1º nível de soldado dá PV de nível seguinte', f.pv, 14 + 10 + 7);
+  igual('PM somados: 4 × 3 + 3 × 1', f.pm, 15);
+  igual('sem proficiências do soldado', [...f.prof].sort(), D.classesPorId.ladino.proficiencias.slice().sort());
+  igual('sem perícias do soldado (Fortitude)', f.treinadas.includes('fortitude'), false);
+  igual('vagas só do 2º nível na classe em diante', f.vagasNivel, [2, 3]);
+  igual('habilidades de soldado de 1º nível', f.fontes.some((x) => x.tipo === 'habilidade-classe' && x.classeId === 'soldado' && x.desde === 1), true);
+  igual('nada de soldado acima do 1º nível dele', f.fontes.some((x) => x.classeId === 'soldado' && x.desde > 1), false);
+  igual('ataque furtivo pelo nível de ladino (3º)', f.fontes.find((x) => x.chave === 'classe.ataque-furtivo').resumo.includes('2d6'), true);
+  igual('pré-requisito de nível de classe: 1º de soldado vale no 4º', R.avaliarPreRequisito('1º nível de soldado', f.contextoNoNivel(4)).ok, true);
+  igual('... e ainda não valia no 3º', R.avaliarPreRequisito('1º nível de soldado', f.contextoNoNivel(3)).ok, false);
+  igual('4º nível de ladino não se cumpre com personagem de 4º', R.avaliarPreRequisito('4º nível de ladino', f.contextoNoNivel(4)).ok, false);
+  e.nivel = 5;
+  e.classeNoNivel = { 4: 'soldado', 5: 'soldado' };
+  const poderSoldado = D.classesPorId.soldado.poderesClasse.find((p) => !p.preRequisito && !p.parametro && !p.efeitos.length);
+  e.escolhas[R.chaveVaga(5)] = { fonte: 'classe', id: poderSoldado.id };
+  f = R.calcular(e);
+  igual('2º nível de soldado abre vaga de poder de soldado', f.vagasNivel, [2, 3, 5]);
+  igual('poder da vaga vem da lista do soldado', f.poderes.some((p) => p.poder.id === poderSoldado.id && p.classeId === 'soldado'), true);
+  igual('troca de nível além do atual é ignorada', R.calcular({ ...e, nivel: 3 }).rotuloClasses, 'Ladino 3');
+  igual('sem classe principal não há multiclasse', R.progressao({ ...e, classe: null }).ordem, []);
+});
+
+caso('Multiclasse com duas classes que lançam magias', () => {
+  const e = R.estadoNovo();
+  e.nivel = 5;
+  e.atributos.base = { for: -1, des: 1, con: 1, int: 3, sab: 2, car: 0 };
+  e.raca = 'humano'; e.classe = 'mago'; e.origem = 'estudioso';
+  e.escolhas['raca:atributos'] = ['for', 'des', 'car'];
+  e.escolhas['classe:tradicao'] = 'erudita';
+  const santo = D.santos.find((s) => s.fonte === 'LB');
+  e.escolhas['classe:santo'] = santo.id;
+  e.classeNoNivel = { 4: 'clerigo', 5: 'clerigo' };
+  let f = R.calcular(e);
+  igual('rótulo', f.rotuloClasses, 'Mago 3 / Clérigo 2');
+  igual('duas conjurações', f.conjuracoes.map((c) => c.classe.id), ['mago', 'clerigo']);
+  igual('magias do mago: 3 + 2 + Erudita', f.conjuracoes[0].qtd, 6);
+  igual('magias do clérigo: 3 + 1', f.conjuracoes[1].qtd, 4);
+  igual('limite de PM por classe', f.conjuracoes.map((c) => c.limitePM), [3, 2]);
+  igual('CD usa o nível de personagem', f.conjuracoes.map((c) => c.cd), [10 + 2 + 3, 10 + 2 + 2]);
+  // 5 × 3 + 5 × 2 + Int 3 + Sab 2
+  igual('PM: classes somadas e os dois atributos', f.pm, 15 + 10 + 3 + 2);
+  // 8 + Con 1; mago 2 × (2 + 1); clérigo 2 × (4 + 1)
+  igual('PV', f.pv, 9 + 6 + 10);
+  igual('santo do clérigo secundário entra', !!f.santo, true);
+  igual('pendência separada por classe', f.pendencias.filter((p) => p.passo === 'magias').map((p) => p.texto), ['Escolha 6 magia(s) de mago', 'Escolha 4 magia(s) de clérigo']);
+  const listaC = R.listaDeMagiasDaClasse(e, D.classesPorId.clerigo, 2);
+  e.magiasDe = { clerigo: [listaC.porCirculo[2][0]] };
+  f = R.calcular(e);
+  igual('magia do clérigo guardada à parte', f.magias.filter((m) => m.classeId === 'clerigo').length, 1);
+  igual('círculo pelo nível de clérigo', f.avisos.some((a) => /com 2 níveis de clérigo você lança até o 1º/.test(a)), true);
+  const pm = D.classesPorId.mago.poderesClassePorId['poder-magico'];
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'classe', id: 'poder-magico' };
+  f = R.calcular(e);
+  igual('Poder Mágico: +1 PM por nível de mago, não de personagem', f.pmDet.find((x) => x.de === pm.nome).v, 3);
+});
+
 console.log(`\n${total - falhas}/${total} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

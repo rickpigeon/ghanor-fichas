@@ -91,7 +91,11 @@
       const f = campos.get(norm(nome));
       if (!f || !(f instanceof PDFTextField)) { faltando.push(nome); return; }
       f.setText(limpar(valor == null ? '' : String(valor)));
-      if (tamanho) f.setFontSize(tamanho);
+      if (tamanho) {
+        // alguns campos da ficha oficial (Classe) não têm aparência padrão (/DA): cria uma com Helvetica
+        if (!f.acroField.getDefaultAppearance()) f.acroField.setDefaultAppearance(`/Helv ${tamanho} Tf 0 g`);
+        f.setFontSize(tamanho);
+      }
     };
 
     const d = G.dados;
@@ -103,10 +107,20 @@
     set('Jogador', desc.jogador);
     set('Raça', ficha.raca ? ficha.raca.nome : '');
     set('Origem', [ficha.origem && ficha.origem.nome, ficha.origem2 && ficha.origem2.nome.replace(' (Longa Infância)', '')].filter(Boolean).join(' / '));
+    // multiclasse: "Clérigo 3 / Soldado 2" no campo Classe (o campo é estreito; santo e tradição ficam nas
+    // habilidades e no anexo) e o nível de personagem no campo Nível (LB p. 25)
     let classe = ficha.classe ? ficha.classe.nome : '';
-    if (ficha.santo) classe += ' de ' + ficha.santo.nome;
-    if (ficha.tradicao) classe += ' (' + ficha.tradicao.nome.replace('Tradição ', '') + ')';
-    set('Classe', classe);
+    if (ficha.multiclasse) classe = ficha.rotuloClasses;
+    else {
+      if (ficha.santo) classe += ' de ' + ficha.santo.nome;
+      if (ficha.tradicao) classe += ' (' + ficha.tradicao.nome.replace('Tradição ', '') + ')';
+    }
+    if (ficha.multiclasse) {
+      const larguraClasse = largura('Classe');
+      let tam = 6;
+      for (const t of [10, 9, 8, 7, 6]) if (helv.widthOfTextAtSize(limpar(classe), t) <= larguraClasse) { tam = t; break; }
+      set('Classe', classe, tam);
+    } else set('Classe', classe);
     set('Nível', ficha.nivel);
 
     // atributos
@@ -176,7 +190,9 @@
     if (ficha.sentidos.length) linhasProf.push('Sentidos: ' + ficha.sentidos.join(', '));
     if (ficha.magias.length) {
       const porAtr = [...new Set(ficha.magias.map((m) => m.cd + ' (' + R.ABREV[m.atributo] + ')'))];
-      linhasProf.push(`CD de magia ${porAtr.join(', ')} · limite ${ficha.limitePM} PM`);
+      // limite de PM: nas magias de classe, o nível naquela classe (LB p. 181)
+      const limite = ficha.multiclasse && ficha.conjuracoes.length ? ficha.conjuracoes.map((c) => `${c.limitePM} PM (${c.classe.nome.toLowerCase()})`).join(', ') : `${ficha.limitePM} PM`;
+      linhasProf.push(`CD de magia ${porAtr.join(', ')} · limite ${limite}`);
     }
     linhasProf.push(`Itens vestidos: até ${ficha.limiteVestidos}`);
     const larguraProf = largura('PROFICIÊNCIA 1');
@@ -193,7 +209,10 @@
       let nome = h.nome;
       if (h.tipo === 'santo') nome = 'Poder concedido (' + h.nome + ')';
       if (h.tipo === 'origem') nome = 'Origem ' + h.nome;
-      if (h.tipo === 'poder') nome = 'Poder: ' + h.nome;
+      if (h.tipo === 'poder') nome = (h.nivelVaga > 1 ? `Poder (${h.nivelVaga}º): ` : 'Poder: ') + h.nome;
+      if (h.tipo === 'mutacao' && h.nivelVaga > 1) nome = `Mutação (${h.nivelVaga}º): ${h.nome}`;
+      // multiclasse: habilidades das outras classes levam o nome da classe
+      if (ficha.multiclasse && h.tipo === 'habilidade-classe' && h.classeId !== ficha.classe.id) nome += ` (${d.classesPorId[h.classeId].nome.toLowerCase()})`;
       const resumo = h.resumo || (h.tipo === 'poder' ? 'p. ' + h.pagina : '');
       entradas.push({ curto: nome + (h.pagina && h.tipo !== 'poder' ? ` (p. ${h.pagina})` : h.tipo === 'poder' ? ` (p. ${h.pagina})` : ''), longo: nome + (resumo && h.tipo !== 'poder' ? ': ' + resumo : h.tipo === 'poder' ? ` (p. ${h.pagina})` : '') });
     });
@@ -264,7 +283,7 @@
 
     nova();
     texto(limpar(estado.descricao.personagem || 'Personagem sem nome'), { fonte: helvB, tamanho: 16, depois: 2 });
-    const linhaClasse = [ficha.raca && ficha.raca.nome, ficha.classe && ficha.classe.nome + ' 1', ficha.origem && 'origem ' + ficha.origem.nome].filter(Boolean).join(' · ');
+    const linhaClasse = [ficha.raca && ficha.raca.nome, ficha.classe && `${ficha.rotuloClasses}${ficha.multiclasse ? `, personagem de ${ficha.nivel}º nível` : ''} (${ficha.patamar.toLowerCase()})`, ficha.origem && 'origem ' + ficha.origem.nome].filter(Boolean).join(' · ');
     texto(linhaClasse, { tamanho: 9, cor: cinza, depois: 8 });
 
     const dsc = estado.descricao;
@@ -275,22 +294,29 @@
       secao('Raça: ' + ficha.raca.nome);
       texto(`${ficha.raca.atributos}. ${ficha.raca.fonte} p. ${ficha.raca.pagina}.`, { fonte: helvI, tamanho: 7.5, cor: cinza, depois: 4 });
       ficha.fontes.filter((f) => f.tipo === 'habilidade-raca' && f.chave !== 'raca.mutacoes').forEach((f) => item(f.nome, f.texto, `${f.livro} p. ${f.pagina}`));
-      ficha.fontes.filter((f) => f.tipo === 'mutacao').forEach((f) => item('Mutação: ' + f.nome, f.texto, 'LB p. 23'));
+      ficha.fontes.filter((f) => f.tipo === 'mutacao').forEach((f) => item('Mutação: ' + f.nome, f.texto, 'LB p. 23' + (f.nivelVaga > 1 ? ` · no lugar do poder de classe do ${f.nivelVaga}º nível` : '')));
     }
-    if (ficha.classe) {
-      secao('Classe: ' + ficha.classe.nome);
-      texto(`PV ${ficha.classe.pv1} + Con (+${ficha.classe.pvNivel} + Con por nível) · ${ficha.classe.pmNivel} PM por nível.`, { fonte: helvI, tamanho: 7.5, cor: cinza, depois: 4 });
-      ficha.fontes.filter((f) => f.tipo === 'habilidade-classe').forEach((f) => item(f.nome.replace('<Santo>', ficha.santo ? ficha.santo.nome : 'Santo'), f.texto, `LB p. ${f.pagina}`));
-      if (ficha.santo) {
+    // uma seção por classe; em multiclasse cada uma com o seu nível de classe (LB p. 25)
+    ficha.classes.forEach(({ classe: c, nivel: nc }, i) => {
+      const multi = ficha.multiclasse;
+      const deC = multi ? ' de ' + c.nome.toLowerCase() : '';
+      secao('Classe: ' + c.nome + (multi ? ` (${nc} níve${nc > 1 ? 'is' : 'l'})` : ''));
+      const totais = `${ficha.pv} PV, ${ficha.pm} PM${ficha.rd ? ', RD ' + ficha.rd : ''}${ficha.conjurador ? ', magias até o ' + ficha.circuloMax + 'º círculo' : ''}`;
+      const cab = i === 0
+        ? `PV ${c.pv1} + Con (+${c.pvNivel} + Con por nível) · ${c.pmNivel} PM por nível. ${multi ? `${ficha.rotuloClasses}, personagem de ${ficha.nivel}º nível: ${totais}.` : `No ${ficha.nivel}º nível: ${totais}.`}`
+        : `Multiclasse (LB p. 25): ${c.pvNivel} + Con PV por nível, inclusive no 1º nível desta classe · ${c.pmNivel} PM por nível, somados · sem as perícias e proficiências desta classe. Entrou no ${ficha.progressao.porNivel.indexOf(c.id)}º nível de personagem.`;
+      texto(cab, { fonte: helvI, tamanho: 7.5, cor: cinza, depois: 4 });
+      ficha.fontes.filter((f) => f.tipo === 'habilidade-classe' && f.classeId === c.id).forEach((f) => item(f.nome.replace('<Santo>', ficha.santo ? ficha.santo.nome : 'Santo'), (f.resumo && nc > 1 ? `No ${nc}º nível${deC}: ${f.resumo}.\n` : '') + f.texto, `LB p. ${f.pagina}${f.desde > 1 ? ` · a partir do ${f.desde}º nível${deC}` : ''}`));
+      if (c.id === 'clerigo' && ficha.santo) {
         const s = ficha.santo;
         item(s.nome, `Símbolo sagrado. ${s.simbolo}\nNorma. ${s.norma}\nPoder concedido. ${s.poderConcedido}`, `${s.fonte} p. ${s.pagina}`);
       }
-      if (ficha.tradicao) {
+      if (c.id === 'mago' && ficha.tradicao) {
         const t = ficha.tradicao;
         const el = estado.escolhas['tradicao:elemento'];
         item(t.nome + (el ? ` (${el})` : ''), `Preço da magia. ${t.preco}\nSegredo básico. ${t.segredoBasico}`, `${t.fonte} p. ${t.pagina}`);
       }
-    }
+    });
     ficha.fontes.filter((f) => f.tipo === 'origem').forEach((f) => {
       secao('Origem: ' + f.nome);
       item('Benefício', f.texto, `LB p. ${f.pagina}`);
@@ -298,7 +324,8 @@
     });
     if (ficha.poderes.length) {
       secao('Poderes');
-      ficha.poderes.forEach((p) => item(p.nome, p.texto + (p.poder.preRequisito ? `\nPré-requisito: ${p.poder.preRequisito}.` : ''), `Poder ${p.poder.grupo === 'combate' ? 'de combate' : p.poder.grupo === 'destino' ? 'de destino' : p.poder.grupo === 'fabricacao' ? 'de fabricação' : 'de magia'} · LB p. ${p.pagina} · de ${p.de}`));
+      const GRUPO = { combate: 'Poder de combate', destino: 'Poder de destino', fabricacao: 'Poder de fabricação', magia: 'Poder de magia' };
+      ficha.poderes.forEach((p) => item(p.nome, p.texto + (p.poder.preRequisito ? `\nPré-requisito: ${p.poder.preRequisito}.` : ''), `${p.poder.grupo === 'classe' ? 'Poder de ' + (d.classesPorId[p.classeId] || ficha.classe).nome.toLowerCase() : GRUPO[p.poder.grupo] || 'Poder'} · LB p. ${p.pagina} · ${p.nivelVaga ? 'escolhido no ' + p.nivelVaga + 'º nível' : 'de ' + p.de}`));
     }
     if (ficha.magias.length) {
       secao('Magias');
