@@ -1,0 +1,1227 @@
+/*
+ * Assistente de criação: passos, painel da ficha ao vivo e exportação.
+ * Só JavaScript clássico, para abrir o index.html direto do disco.
+ */
+(function () {
+  'use strict';
+  const G = window.GHANOR;
+  const R = G.regras;
+  const D = G.dados;
+  const CHAVE = 'ghanor-fichas:estado';
+
+  // ---------- utilidades ----------
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const sinal = (n) => (n == null ? '—' : R.sinal(n));
+  const dec = (n) => String(Math.round((Number(n) || 0) * 10) / 10).replace('.', ',').replace('-', '–');
+  const pp = (n) => dec(n) + ' PP';
+  const porNome = (a, b) => a.nome.localeCompare(b.nome, 'pt');
+  const nomePer = (id) => R.nomePericia(id);
+  const comDB = () => !!estado.fontes.db;
+
+  const IC = {
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    alerta: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.4" r=".9" fill="currentColor" stroke="none"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none"/>',
+    dado: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.3" fill="currentColor" stroke="none"/>',
+    baixar: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+    abrir: '<path d="M4 7.5V18a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9.5a2 2 0 0 0-2-2h-6.5L9.5 5H6a2 2 0 0 0-2 2.5z"/>',
+    salvar: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+    novo: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>',
+    mais: '<path d="M12 5v14M5 12h14"/>',
+    menos: '<path d="M5 12h14"/>',
+    x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    direita: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    esquerda: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    busca: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    pergunta: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.7"/><circle cx="12" cy="17.2" r=".9" fill="currentColor" stroke="none"/>',
+    pdf: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  };
+  const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+
+  // Texto das regras (Markdown simples dos livros) em HTML.
+  const inline = (s) => esc(s)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\[mágico\]/gi, '<span class="magico">mágico</span>');
+  function md(texto) {
+    if (!texto) return '';
+    return String(texto).replace(/\r/g, '').split(/\n{2,}/).map((bloco) => {
+      const linhas = bloco.split('\n').filter((l) => l.trim() && !/^\s*(-{3,}|\*{3,})\s*$/.test(l));
+      if (!linhas.length) return '';
+      if (linhas.every((l) => /^\s*\|/.test(l))) {
+        const rows = linhas.filter((l) => !/^\s*\|[\s:|-]+\|\s*$/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+        return '<table>' + rows.map((r, i) => '<tr>' + r.map((c) => (i ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`)).join('') + '</tr>').join('') + '</table>';
+      }
+      let html = '';
+      let par = [];
+      let lista = [];
+      const fecharPar = () => { if (par.length) { html += `<p>${inline(par.join(' '))}</p>`; par = []; } };
+      const fecharLista = () => { if (lista.length) { html += '<ul>' + lista.map((x) => `<li>${inline(x)}</li>`).join('') + '</ul>'; lista = []; } };
+      linhas.forEach((l) => {
+        if (/^\s*[-•] /.test(l)) { fecharPar(); lista.push(l.replace(/^\s*[-•] /, '')); } else { fecharLista(); par.push(l.replace(/^>\s?/, '')); }
+      });
+      fecharPar(); fecharLista();
+      return html;
+    }).join('');
+  }
+
+  // ---------- estado ----------
+  function normalizar(s) {
+    const n = R.estadoNovo();
+    return {
+      ...n, ...s,
+      fontes: { ...n.fontes, ...(s.fontes || {}) },
+      atributos: { ...n.atributos, ...(s.atributos || {}), base: { ...n.atributos.base, ...((s.atributos || {}).base || {}) } },
+      equipamento: { ...n.equipamento, ...(s.equipamento || {}) },
+      descricao: { ...n.descricao, ...(s.descricao || {}) },
+      escolhas: s.escolhas || {},
+      magias: s.magias || [],
+    };
+  }
+  function carregar() {
+    try {
+      const s = JSON.parse(localStorage.getItem(CHAVE));
+      if (s && s.versao === 1) return normalizar(s);
+    } catch (e) { /* estado salvo inválido: começa do zero */ }
+    return R.estadoNovo();
+  }
+  let estado = carregar();
+  let passoAtual = (() => { try { return localStorage.getItem(CHAVE + ':passo') || 'inicio'; } catch (e) { return 'inicio'; } })();
+  let ficha = R.calcular(estado);
+  const ui = { buscaOrigem: '', buscaPoder: {}, grupoPoder: {}, trocando: {}, loja: { busca: '', cat: 'armas' }, anexo: true, entrar: false, gerando: false };
+
+  function salvar() {
+    try { localStorage.setItem(CHAVE, JSON.stringify(estado)); localStorage.setItem(CHAVE + ':passo', passoAtual); } catch (e) { /* armazenamento indisponível */ }
+  }
+  function limparEscolhas(prefixos) {
+    Object.keys(estado.escolhas).forEach((k) => { if (prefixos.some((p) => k.startsWith(p))) delete estado.escolhas[k]; });
+  }
+
+  // ---------- passos ----------
+  const PASSOS = [
+    { id: 'inicio', nome: 'Início' },
+    { id: 'atributos', nome: 'Atributos' },
+    { id: 'raca', nome: 'Raça' },
+    { id: 'classe', nome: 'Classe' },
+    { id: 'origem', nome: 'Origem' },
+    { id: 'pericias', nome: 'Perícias' },
+    { id: 'poderes', nome: 'Poderes' },
+    { id: 'equipamento', nome: 'Equipamento' },
+    { id: 'magias', nome: 'Magias' },
+    { id: 'toques', nome: 'Toques finais' },
+    { id: 'resumo', nome: 'Ficha e PDF' },
+  ];
+  const nomePasso = (id) => (PASSOS.find((p) => p.id === id) || {}).nome || id;
+
+  function pendencias() {
+    const lista = ficha.pendencias.slice();
+    if (!estado.descricao.personagem.trim()) lista.push({ passo: 'toques', texto: 'Dê um nome ao personagem' });
+    return lista;
+  }
+  const REGRA_AVISO = {
+    atributos: /pontos de atributo/,
+    pericias: /escolhida duas vezes|perícias de classe|por Inteligência|Você marcou/,
+    poderes: /pré-requisito|O poder .* foi escolhido/,
+    equipamento: /armadura|escudo|Sobrecarregado|Carga|compras|Gigantes|norma de São Arnaldo|Devoto da Natureza/,
+    magias: /magia|Elemental/i,
+  };
+  const avisosDo = (passo) => (REGRA_AVISO[passo] ? ficha.avisos.filter((a) => REGRA_AVISO[passo].test(a) && !/Tabela 1-3/.test(a)) : []);
+  function passoCompleto(id) {
+    switch (id) {
+      case 'inicio': return true;
+      case 'raca': return !!estado.raca;
+      case 'classe': return !!estado.classe;
+      case 'origem': return !!estado.origem;
+      case 'pericias': case 'equipamento': case 'magias': return !!estado.classe;
+      case 'poderes': return !!(estado.raca && estado.classe && estado.origem);
+      case 'atributos': return true;
+      case 'toques': return !!estado.descricao.personagem.trim();
+      default: return false;
+    }
+  }
+
+  // ---------- pedaços de interface ----------
+  function moldura(id, titulo, intro, conteudo) {
+    const i = PASSOS.findIndex((p) => p.id === id);
+    const ant = PASSOS[i - 1];
+    const prox = PASSOS[i + 1];
+    const pend = pendencias().filter((p) => p.passo === id);
+    const avs = avisosDo(id);
+    return `<header class="passo-cab"><h1>${titulo}</h1>${intro ? `<p>${intro}</p>` : ''}</header>
+      ${avs.length ? `<div class="nota alerta" role="alert">${ic('alerta')}<div><ul>${avs.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div></div>` : ''}
+      ${conteudo}
+      ${pend.length ? `<div class="nota pendente">${ic('info')}<div><strong>Ainda falta neste passo:</strong><ul>${pend.map((p) => `<li>${esc(p.texto)}</li>`).join('')}</ul></div></div>` : ''}
+      <footer class="passo-pe">
+        ${ant ? `<button class="btn" data-acao="ir" data-passo="${ant.id}">${ic('esquerda')}${ant.nome}</button>` : '<span></span>'}
+        ${prox ? `<button class="btn primario" data-acao="ir" data-passo="${prox.id}">${prox.nome}${ic('direita')}</button>` : ''}
+      </footer>`;
+  }
+  const vazio = (titulo, texto, extra = '') => `<div class="vazio-estado"><strong>${titulo}</strong>${texto}${extra ? `<div style="margin-top:12px">${extra}</div>` : ''}</div>`;
+  const irBtn = (passo, rotulo) => `<button class="btn peq" data-acao="ir" data-passo="${passo}">${rotulo || 'Ir para ' + nomePasso(passo)}${ic('direita')}</button>`;
+  const contador = (n, max) => `<span class="contador ${n >= max ? 'ok' : 'falta'}">${n} de ${max}</span>`;
+  const fonteTag = (fonte) => (fonte === 'DB' ? '<span class="fonte-tag db" title="Dragão Brasil Especial Ghanor">DB</span>' : '');
+  const pag = (livro, p) => (p ? `<span class="pag">${livro || 'LB'} p. ${esc(p)}</span>` : '');
+
+  function descreverEfeito(e) {
+    switch (e.t) {
+      case 'treino': return 'treinado em ' + nomePer(e.p);
+      case 'pericia': return `${sinal(e.v)} em ${nomePer(e.p)}`;
+      case 'pv1': return `+${e.v} PV`;
+      case 'pvNivel': return `+${e.v} PV por nível`;
+      case 'pm': return `+${e.v} PM`;
+      case 'pmNivel': return `+${e.v} PM por nível`;
+      case 'defesa': return `+${e.v} na Defesa`;
+      case 'resist': return `+${e.v} em testes de resistência`;
+      case 'danoCorpo': return `+${e.v} em dano corpo a corpo`;
+      case 'desloc': return `+${e.v}m de deslocamento`;
+      case 'carga': return `+${e.v} espaços de carga`;
+      case 'atr': return `${R.ABREV[e.a]} ${sinal(e.v)}`;
+      case 'proficiencia': return 'proficiência com ' + (R.PROFICIENCIAS[e.v] || (D.catalogo[e.v] || {}).nome || e.v).toLowerCase();
+      case 'magia': return 'aprende ' + ((D.magias[e.id] || {}).nome || e.id);
+      default: return null;
+    }
+  }
+
+  // controle de escolha numa lista (atributos, perícias, mutações)
+  function chipsLista({ chave, opcoes, max, valor, bloqueio, sub }) {
+    return `<div class="chips">${opcoes.map((o) => {
+      const on = valor.includes(o.v);
+      const motivo = !on && bloqueio ? bloqueio(o.v) : null;
+      const cheio = !on && max > 1 && valor.length >= max;
+      return `<button class="chip" data-acao="lista" data-chave="${chave}" data-v="${esc(o.v)}" data-max="${max}" ${sub ? `data-sub="${sub}"` : ''} aria-pressed="${on}" ${motivo || cheio ? 'disabled' : ''} data-foco="${chave}|${esc(o.v)}" ${motivo ? `title="${esc(motivo)}"` : ''}>${on ? ic('check') : ''}${esc(o.n)}${motivo ? ` <small>(${esc(motivo)})</small>` : ''}</button>`;
+    }).join('')}</div>`;
+  }
+  const opcoesAtr = R.ATRS.map((a) => ({ v: a, n: R.NOME_ATR[a] }));
+  const opcoesPericias = () => D.pericias.map((p) => ({ v: p.id, n: p.nome }));
+
+  function magiasDe(tipoMagia) {
+    return Object.values(D.magias).filter((m) => (m.circulo || 1) === 1 && (comDB() || m.fonte !== 'DB') && (tipoMagia === 'qualquer' || new RegExp(tipoMagia).test(m.tipo || ''))).sort(porNome);
+  }
+  function resumoMagia(m) {
+    return [m.escola, m.execucao && 'execução ' + m.execucao, m.alcance && 'alcance ' + m.alcance, m.duracao && 'duração ' + m.duracao].filter(Boolean).join(' · ');
+  }
+  function textoMagia(m) {
+    const ap = (m.aprimoramentos || []).map((a) => `<li>${a.custo ? `<strong>${esc(a.custo)}:</strong> ` : ''}${inline(a.texto)}</li>`).join('');
+    const stats = [['Alvo', m.alvo], ['Área', m.area], ['Efeito', m.efeito], ['Resistência', m.resistencia]].filter(([, v]) => v).map(([k, v]) => `<strong>${k}:</strong> ${esc(v)}`).join('; ');
+    return `${stats ? `<p>${stats}.</p>` : ''}${md(m.descricao) || '<p><em>O livro não traz a descrição desta magia.</em></p>'}${ap ? `<ul>${ap}</ul>` : ''}<p class="pag">${m.fonte} p. ${esc(m.pagina)}</p>`;
+  }
+
+  // Escolhas genéricas de raça, classe e origem.
+  function controleEscolha(e, fonte) {
+    const v = estado.escolhas[e.chave];
+    switch (e.tipo) {
+      case 'atributos': {
+        const val = v || [];
+        return `<h3>${esc(e.rotulo || 'Atributos')} ${contador(val.length, e.quantidade)}</h3>${chipsLista({ chave: e.chave, opcoes: opcoesAtr, max: e.quantidade, valor: val, bloqueio: (a) => ((e.excluir || []).includes(a) ? 'não pode' : null) })}`;
+      }
+      case 'pericias': {
+        const val = v || [];
+        return `<h3>${esc(e.rotulo || 'Perícias')} ${contador(val.length, e.quantidade)}</h3>${chipsLista({ chave: e.chave, opcoes: opcoesPericias().filter((o) => o.v !== 'oficio'), max: e.quantidade, valor: val, bloqueio: (p) => treinadaFora(p, (x) => x.fonte.chave === fonte.chave) })}`;
+      }
+      case 'oficio':
+        return `<h3>${esc(e.rotulo || 'Ofício')}</h3><label class="campo" style="max-width:320px"><span>Especialidade</span><input type="text" list="lista-oficios" value="${esc(v || '')}" placeholder="armeiro, alquimista, escriba…" data-mudar="escolha-texto" data-chave="${e.chave}" data-foco="${e.chave}"></label>`;
+      case 'opcao':
+        return `<h3>${esc(e.rotulo)}</h3><div class="chips">${e.opcoes.map((o) => `<button class="chip" data-acao="escolha" data-chave="${e.chave}" data-v="${esc(o)}" aria-pressed="${v === o}" data-foco="${e.chave}|${esc(o)}">${v === o ? ic('check') : ''}${esc(o[0].toUpperCase() + o.slice(1))}</button>`).join('')}</div>`;
+      case 'magia': {
+        const val = v || {};
+        const lista = magiasDe(e.tipoMagia || 'qualquer');
+        const m = D.magias[val.id];
+        const atrs = e.atributos || ['car'];
+        return `<h3>${esc(e.rotulo)}</h3>
+          <label class="campo" style="max-width:420px"><span>Magia</span><select data-mudar="escolha-magia" data-chave="${e.chave}" data-atr="${val.atr || atrs[0]}" data-foco="${e.chave}"><option value="">Escolha…</option>${lista.map((x) => `<option value="${x.id}" ${x.id === val.id ? 'selected' : ''}>${esc(x.nome)}${x.fonte === 'DB' ? ' (DB)' : ''}</option>`).join('')}</select></label>
+          ${atrs.length > 1 ? `<div class="campo"><span>Atributo para lançar</span><div class="chips">${atrs.map((a) => `<button class="chip" data-acao="escolha-magia-atr" data-chave="${e.chave}" data-v="${a}" aria-pressed="${(val.atr || atrs[0]) === a}" data-foco="${e.chave}|${a}">${R.NOME_ATR[a]}</button>`).join('')}</div></div>` : ''}
+          ${m ? `<div class="regra"><p class="pag">${esc(resumoMagia(m))}</p>${textoMagia(m)}</div>` : ''}`;
+      }
+      case 'versatil': return `<div class="nota info">${ic('info')}<div>As perícias de <strong>Versátil</strong> ficam no passo Perícias. ${irBtn('pericias')}</div></div>`;
+      case 'poder': return `<div class="nota info">${ic('info')}<div><strong>${esc(e.rotulo || 'Poder')}:</strong> você escolhe no passo Poderes. ${irBtn('poderes')}</div></div>`;
+      case 'origemExtra': return `<div class="nota info">${ic('info')}<div>A segunda origem de <strong>Longa Infância</strong> fica no passo Origem. ${irBtn('origem')}</div></div>`;
+      case 'especialista': return `<div class="nota info">${ic('info')}<div>As perícias de <strong>Especialista</strong> ficam no passo Perícias. ${irBtn('pericias')}</div></div>`;
+      case 'itemLivre': return `<div class="nota info">${ic('info')}<div><strong>${esc(e.rotulo)}</strong>: você escolhe no passo Equipamento. ${irBtn('equipamento')}</div></div>`;
+      default: return '';
+    }
+  }
+
+  /** Motivo de bloqueio se a perícia já está treinada por outra fonte. */
+  function treinadaFora(p, ehDoGrupo) {
+    const outras = ficha.efeitos.filter((x) => x.t === 'treino' && x.p === p && !ehDoGrupo(x));
+    if (!outras.length) return null;
+    const f = outras[0].fonte;
+    if (f.chave === 'classe.pericias') return 'já é de classe';
+    if (f.chave === 'int.pericias') return 'já escolhida por Int';
+    return 'já vem de ' + f.nome.replace(' (Longa Infância)', '');
+  }
+
+  // ---------- passo: início ----------
+  function passoInicio() {
+    const andamento = estado.raca || estado.classe || estado.origem;
+    const quem = [ficha.raca && ficha.raca.nome, ficha.classe && ficha.classe.nome, ficha.origem && ficha.origem.nome].filter(Boolean).join(', ');
+    return moldura('inicio', 'Crie um herói de Ghanor',
+      'O app segue os oito passos do livro básico (LB p. 14), aplica sozinho o que a raça, a classe e a origem concedem e, no fim, preenche a ficha oficial em PDF editável.',
+      `${andamento ? `<div class="nota ok">${ic('check')}<div>Você tem uma ficha em andamento${estado.descricao.personagem ? `: <strong>${esc(estado.descricao.personagem)}</strong>` : ''} (${esc(quem)}). É só seguir pelos passos.</div></div>` : ''}
+      <h2 class="secao">Livros</h2>
+      <label class="check"><input type="checkbox" data-mudar="db" ${comDB() ? 'checked' : ''}> Usar a <em>Dragão Brasil Especial Ghanor</em></label>
+      <p class="dica" style="margin-top:6px">Acrescenta as raças cambionte e nefilim, a tradição Primal, os santos Cyrilla, Lara, N e Ruff e sete magias novas. As distinções da revista exigem 5º nível e ficam para quando o app subir de nível.</p>
+      <h2 class="secao">Nível</h2>
+      <p class="dica">Por enquanto o app cria personagens de 1º nível, como no livro. Subir de nível fica para uma próxima versão.</p>
+      <h2 class="secao">Fichas guardadas</h2>
+      <p class="dica">Tudo o que você escolhe fica salvo neste navegador. Para levar a ficha a outro computador, use <strong>Salvar</strong> no topo e abra o arquivo lá.</p>
+      <div class="exportar"><button class="btn" data-acao="abrir">${ic('abrir')}Abrir ficha salva</button><button class="btn" data-acao="nova">${ic('novo')}Começar do zero</button></div>`);
+  }
+
+  // ---------- passo: atributos ----------
+  function passoAtributos() {
+    const a = estado.atributos;
+    const temRaca = !!ficha.raca;
+    const modRaca = (k) => ficha.atributos[k] - ficha.base[k];
+    const colRaca = (k) => (temRaca ? `<span class="mod-raca">${modRaca(k) ? sinal(modRaca(k)) : '—'}</span>` : '<span class="pag">—</span>');
+    const final = (k) => `<span class="final">${esc(String(ficha.atributos[k]).replace('-', '–'))}</span>`;
+    const seg = `<div class="segmentos" role="group" aria-label="Como gerar os atributos">${[['pontos', 'Compra de pontos'], ['rolagem', 'Rolagem'], ['livre', 'Valores livres']].map(([k, n]) => `<button data-acao="metodo" data-v="${k}" aria-pressed="${a.metodo === k}" data-foco="met-${k}">${n}</button>`).join('')}</div>`;
+    let corpo = '';
+    if (a.metodo === 'pontos') {
+      const gastos = ficha.pontosGastos;
+      const pips = Array.from({ length: Math.max(10, gastos) }, (_, i) => `<i class="${i < Math.min(gastos, 10) ? 'cheio' : i < gastos ? 'excesso' : ''}"></i>`).join('');
+      corpo = `<p class="dica" style="margin-top:14px">Todos começam em 0 e você tem 10 pontos. Custos: 1 → 1 ponto, 2 → 2, 3 → 4, 4 → 7. Baixar um atributo para –1 devolve 1 ponto (LB p. 15).</p>
+        <div class="pontos-barra"><div class="pips" aria-hidden="true">${pips}</div><span class="contador ${gastos === 10 ? 'ok' : 'falta'}">${gastos} de 10 pontos</span></div>
+        <table class="atributos-tabela"><thead><tr><th>Atributo</th><th>Valor</th><th>Custo</th><th>Raça</th><th>Final</th></tr></thead><tbody>
+        ${R.ATRS.map((k) => {
+          const v = a.base[k];
+          const custo = R.CUSTO_PONTOS[v];
+          const podeMais = v < 4 && gastos - custo + R.CUSTO_PONTOS[v + 1] <= 10;
+          return `<tr><td class="atr-nome">${R.NOME_ATR[k]}<small>${R.ABREV[k]}</small></td>
+            <td><span class="passador"><button data-acao="atr-menos" data-atr="${k}" ${v <= -1 ? 'disabled' : ''} aria-label="Diminuir ${R.NOME_ATR[k]}" data-foco="m-${k}">${ic('menos')}</button><output class="num">${String(v).replace('-', '–')}</output><button data-acao="atr-mais" data-atr="${k}" ${podeMais ? '' : 'disabled'} aria-label="Aumentar ${R.NOME_ATR[k]}" data-foco="p-${k}">${ic('mais')}</button></span></td>
+            <td class="num">${custo}</td><td>${colRaca(k)}</td><td>${final(k)}</td></tr>`;
+        }).join('')}</tbody></table>`;
+    } else if (a.metodo === 'rolagem') {
+      const rol = a.rolagens || [];
+      const dados = a.rolagensDados || [];
+      const completos = rol.filter((n) => n != null).length === 6;
+      const soma = rol.reduce((s, n) => s + (n == null ? 0 : R.converterRolagem(n)), 0);
+      const usados = Object.values(a.atribuicao).filter((x) => x != null);
+      corpo = `<p class="dica" style="margin-top:14px">Role 4d6, descarte o menor e some os outros três, seis vezes. Cada total vira um atributo pela Tabela 1-1; distribua como quiser. Se a soma der menos de 6, role de novo o menor valor (LB p. 15).</p>
+        <div class="exportar"><button class="btn primario" data-acao="rolar-tudo" data-foco="rolar">${ic('dado')}${rol.length ? 'Rolar tudo de novo' : 'Rolar 4d6 seis vezes'}</button>
+        ${completos && soma < 6 ? `<button class="btn" data-acao="rolar-menor" data-foco="rolar-menor">${ic('dado')}Rolar de novo o menor valor</button>` : ''}</div>
+        ${rol.length ? `<div class="rolagens">${rol.map((n, i) => `<div class="rolagem ${usados.includes(i) ? 'usada' : ''}"><b class="num">${n == null ? '?' : n}</b>${dados[i] ? `<span class="dados">${dados[i].map((d, j) => (j === 3 ? `<s>${d}</s>` : d)).join(' ')}</span>` : '<span class="dados">à mão</span>'}<span class="conv">${n == null ? '' : sinal(R.converterRolagem(n))}</span></div>`).join('')}</div>
+        ${completos ? `<p class="dica">Soma dos atributos: <strong class="num">${sinal(soma)}</strong>${soma < 6 ? ' (menos de 6: role de novo o menor)' : ''}</p>` : ''}` : ''}
+        <details style="margin:10px 0" ${rol.length && !dados.length ? 'open' : ''}><summary class="btn discreto">Rolou com dados de verdade? Digite os seis totais</summary>
+          <div class="rolagens-manuais" style="margin-top:10px">${Array.from({ length: 6 }, (_, i) => `<input type="number" min="3" max="18" inputmode="numeric" aria-label="Rolagem ${i + 1}" value="${rol[i] == null ? '' : rol[i]}" data-mudar="rolagem-manual" data-i="${i}" data-foco="rm-${i}">`).join('')}</div></details>
+        ${rol.length ? `<table class="atributos-tabela"><thead><tr><th>Atributo</th><th>Valor rolado</th><th>Raça</th><th>Final</th></tr></thead><tbody>
+        ${R.ATRS.map((k) => `<tr><td class="atr-nome">${R.NOME_ATR[k]}<small>${R.ABREV[k]}</small></td>
+          <td><select data-mudar="atribuir" data-atr="${k}" aria-label="Valor de ${R.NOME_ATR[k]}" style="max-width:150px" data-foco="at-${k}"><option value="">—</option>${rol.map((n, i) => (n == null ? '' : `<option value="${i}" ${a.atribuicao[k] === i ? 'selected' : ''}>${n} (${sinal(R.converterRolagem(n))})${usados.includes(i) && a.atribuicao[k] !== i ? ' · em uso' : ''}</option>`)).join('')}</select></td>
+          <td>${colRaca(k)}</td><td>${final(k)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+    } else {
+      corpo = `<p class="dica" style="margin-top:14px">Para quando o mestre define os atributos ou usa outra regra. Digite os valores antes da raça.</p>
+        <table class="atributos-tabela"><thead><tr><th>Atributo</th><th>Valor</th><th>Raça</th><th>Final</th></tr></thead><tbody>
+        ${R.ATRS.map((k) => `<tr><td class="atr-nome">${R.NOME_ATR[k]}<small>${R.ABREV[k]}</small></td><td><input type="number" min="-5" max="10" style="width:84px" value="${a.base[k]}" data-mudar="livre" data-atr="${k}" aria-label="${R.NOME_ATR[k]}" data-foco="lv-${k}"></td><td>${colRaca(k)}</td><td>${final(k)}</td></tr>`).join('')}</tbody></table>`;
+    }
+    return moldura('atributos', 'Atributos', 'Força, Destreza, Constituição, Inteligência, Sabedoria e Carisma. O valor já é o modificador: 0 é a média humana e 5 já é heroico.', seg + corpo + (temRaca ? '' : `<p class="dica" style="margin-top:12px">Os ajustes de raça aparecem aqui depois do passo Raça.</p>`));
+  }
+
+  // ---------- passo: raça ----------
+  function passoRaca() {
+    const racas = D.racas.filter((r) => comDB() || r.fonte !== 'DB');
+    const r = D.racasPorId[estado.raca];
+    const lista = racas.map((x) => `<button class="opcao" data-acao="raca" data-id="${x.id}" aria-pressed="${x.id === estado.raca}" data-foco="raca-${x.id}"><span class="nome">${esc(x.nome)}</span>${fonteTag(x.fonte)}<span class="resumo">${esc(x.atributos)}</span></button>`).join('');
+    let det;
+    if (!r) det = vazio('Escolha uma raça na lista', 'Cada raça ajusta atributos e traz habilidades próprias. Clique numa delas para ler as regras; dá para trocar quando quiser.');
+    else {
+      const fontesRaca = ficha.fontes.filter((f) => f.chave === 'raca' || f.chave.startsWith('raca.') || f.chave.startsWith('mutacao.'));
+      const escolhas = [];
+      fontesRaca.forEach((f) => f.escolhas.forEach((e) => {
+        if (e.tipo === 'mutacoes') escolhas.push(controleMutacoes(r, e));
+        else escolhas.push(controleEscolha(e, f));
+      }));
+      det = `<article class="detalhe ${ui.entrar ? '' : 'sem-anim'}">
+        <h2>${esc(r.nome)}</h2><div class="sub">${r.fonte === 'DB' ? 'Dragão Brasil Especial Ghanor' : 'Livro básico'}, p. ${esc(r.pagina)}</div>
+        <div class="desc regra">${md(r.descricao)}</div>
+        <dl class="fatos"><div><dt>Atributos</dt><dd>${esc(r.atributos)}</dd></div><div><dt>Deslocamento</dt><dd>${deslocRaca()}m</dd></div><div><dt>Tamanho</dt><dd>${esc(ficha.tamanho)}</dd></div></dl>
+        ${r.habilidades.map((h) => `<h3>${esc(h.nome)}${pag(r.fonte, h.pagina)}</h3><div class="regra">${md(h.texto)}</div>`).join('')}
+        ${escolhas.length ? `<div class="escolhas-bloco"><h3>Suas escolhas</h3>${escolhas.join('')}</div>` : ''}
+      </article>`;
+    }
+    return moldura('raca', 'Raça', 'A raça ajusta os atributos e dá habilidades. O app aplica tudo sozinho; aqui você só faz as escolhas que a raça pede.',
+      `<div class="mestre-detalhe"><div class="opcoes" data-rolagem="lista-raca" role="group" aria-label="Raças">${lista}</div>${det}</div>`);
+  }
+  function deslocRaca() {
+    const base = ficha.efeitos.filter((e) => e.t === 'deslocBase').reduce((m, e) => e.v, 9);
+    return base + ficha.efeitos.filter((e) => e.t === 'desloc').reduce((s, e) => s + (e.v || 0), 0);
+  }
+  function controleMutacoes(r, e) {
+    const sel = estado.escolhas[e.chave] || [];
+    return `<h3>Mutações ${contador(sel.length, e.quantidade)}</h3><p class="dica">Escolha ${e.quantidade} (LB p. 23).</p>
+      <div class="lista-itens">${r.mutacoes.map((m) => {
+        const on = sel.includes(m.id);
+        const cheio = !on && sel.length >= e.quantidade;
+        const sub = on ? ficha.fontes.filter((f) => f.chave === 'mutacao.' + m.id).flatMap((f) => f.escolhas.map((x) => controleEscolha(x, f))).join('') : '';
+        return `<div class="it ${on ? 'marcado' : ''}"><div class="it-linha"><button class="marcador" data-acao="lista" data-chave="${e.chave}" data-v="${m.id}" data-max="${e.quantidade}" aria-pressed="${on}" ${cheio ? 'disabled' : ''} aria-label="${esc(m.nome)}" data-foco="mut-${m.id}">${ic('check')}</button><span class="titulo">${esc(m.nome)}</span><span class="meta">${esc(m.resumo || '')}</span></div>
+          <div class="texto-regra">${md(m.texto)}${sub ? `<div class="escolhas-bloco" style="margin-top:8px;padding-top:8px">${sub}</div>` : ''}</div></div>`;
+      }).join('')}</div>`;
+  }
+
+  // ---------- passo: classe ----------
+  function passoClasse() {
+    const c = D.classesPorId[estado.classe];
+    const lista = D.classes.map((x) => `<button class="opcao" data-acao="classe" data-id="${x.id}" aria-pressed="${x.id === estado.classe}" data-foco="classe-${x.id}"><span class="nome">${esc(x.nome)}</span><span class="resumo">${esc(x.atributo)} · PV ${x.pv1} · ${x.pmNivel} PM por nível</span></button>`).join('');
+    let det;
+    if (!c) det = vazio('Escolha uma classe na lista', 'A classe define PV, PM, perícias, proficiências e as habilidades do 1º nível.');
+    else {
+      const ou = c.ou.map((par) => par.map(nomePer).join(' ou '));
+      const pers = [...c.fixas.map(nomePer), ...ou].join(', ') + ` e mais ${c.quantidade} entre: ${c.lista.map(nomePer).join(', ')}`;
+      const profs = ['armas simples', 'armaduras leves', ...c.proficiencias.map((p) => (R.PROFICIENCIAS[p] || p).toLowerCase())].join(', ');
+      const escolhas = [];
+      if (c.id === 'clerigo') escolhas.push(escolhaSanto());
+      if (c.id === 'mago') escolhas.push(escolhaTradicao());
+      ficha.fontes.filter((f) => f.chave === 'classe').forEach((f) => f.escolhas.filter((e) => !['santo', 'tradicao'].includes(e.tipo)).forEach((e) => escolhas.push(controleEscolha(e, f))));
+      det = `<article class="detalhe ${ui.entrar ? '' : 'sem-anim'}">
+        <h2>${esc(c.nome)}</h2><div class="sub">Livro básico, p. ${esc((c.nivel1[0] || {}).pagina || '')}</div>
+        <div class="desc regra">${md(c.descricao)}</div>
+        <dl class="fatos">
+          <div><dt>PV no 1º nível</dt><dd>${c.pv1} + Con</dd></div>
+          <div><dt>PV por nível</dt><dd>${c.pvNivel} + Con</dd></div>
+          <div><dt>PM por nível</dt><dd>${c.pmNivel}</dd></div>
+          <div><dt>Atributo-chave</dt><dd>${esc(c.atributo)}</dd></div>
+          ${c.magias ? `<div><dt>Magias iniciais</dt><dd>${c.magias.iniciais} de 1º círculo</dd></div>` : ''}
+        </dl>
+        ${c.nota ? `<div class="nota info">${ic('info')}<div>${esc(c.nota)}</div></div>` : ''}
+        <h3>Perícias</h3><p class="regra">${esc(pers)}.</p>
+        <h3>Proficiências</h3><p class="regra">${esc(profs[0].toUpperCase() + profs.slice(1))}.</p>
+        ${c.nivel1.map((h) => `<h3>${esc(h.nome.replace('<Santo>', ficha.santo ? ficha.santo.nome : 'um Santo'))}${pag('LB', h.pagina)}</h3><div class="regra">${md(h.texto)}</div>`).join('')}
+        ${escolhas.length ? `<div class="escolhas-bloco">${escolhas.join('')}</div>` : ''}
+      </article>`;
+    }
+    return moldura('classe', 'Classe', 'A profissão de aventureiro. Ela define PV, PM, perícias treinadas, proficiências e as habilidades do 1º nível.',
+      `<div class="mestre-detalhe"><div class="opcoes" data-rolagem="lista-classe" role="group" aria-label="Classes">${lista}</div>${det}</div>`);
+  }
+  function escolhaSanto() {
+    const santos = D.santos.filter((s) => comDB() || s.fonte !== 'DB');
+    const s = D.santosPorId[estado.escolhas['classe:santo']];
+    return `<h3>Santo de devoção</h3><p class="dica">O santo define sua lista de magias, a norma de conduta e o poder concedido. Quem viola a norma perde todos os PM.</p>
+      <div class="radio-cartas">${santos.map((x) => `<button class="radio-carta" data-acao="santo" data-id="${x.id}" aria-pressed="${s && s.id === x.id}" data-foco="santo-${x.id}"><b>${esc(x.nome)} ${fonteTag(x.fonte)}</b><span>${esc(x.resumo)}</span></button>`).join('')}</div>
+      ${s ? `<div class="regra" style="margin-top:14px"><p><strong>Símbolo sagrado.</strong> ${inline(s.simbolo)}</p><p><strong>Norma.</strong> ${inline(s.norma)}</p><p><strong>Poder concedido.</strong> ${inline(s.poderConcedido)}</p><p class="pag">${s.fonte} p. ${esc(s.pagina)}</p></div>` : ''}`;
+  }
+  function escolhaTradicao() {
+    const trads = D.tradicoes.filter((t) => comDB() || t.fonte !== 'DB');
+    const t = D.tradicoesPorId[estado.escolhas['classe:tradicao']];
+    const extra = t ? ficha.fontes.filter((f) => f.chave === 'tradicao').flatMap((f) => f.escolhas.map((e) => controleEscolha(e, f))).join('') : '';
+    return `<h3>Tradição arcana</h3><p class="dica">A tradição define a lista de magias, um preço e os segredos (o básico vale no 1º nível).</p>
+      <div class="radio-cartas">${trads.map((x) => `<button class="radio-carta" data-acao="tradicao" data-id="${x.id}" aria-pressed="${t && t.id === x.id}" data-foco="trad-${x.id}"><b>${esc(x.nome.replace('Tradição ', ''))} ${fonteTag(x.fonte)}</b><span>${esc(x.resumo)}</span></button>`).join('')}</div>
+      ${t ? `<div class="regra" style="margin-top:14px">${md(t.descricao)}<p><strong>Preço da magia.</strong> ${inline(t.preco)}</p><p><strong>Segredo básico.</strong> ${inline(t.segredoBasico)}</p><p class="pag">${t.fonte} p. ${esc(t.pagina)}</p></div>${extra}` : ''}`;
+  }
+
+  // ---------- passo: origem ----------
+  function passoOrigem() {
+    const o = D.origensPorId[estado.origem];
+    const termo = D.semAcento(ui.buscaOrigem.trim().toLowerCase());
+    const origens = D.origens.slice().sort(porNome).filter((x) => !termo || D.semAcento((x.nome + ' ' + x.resumo).toLowerCase()).includes(termo));
+    const lista = `<div class="busca">${ic('busca')}<input type="search" placeholder="Buscar origem" aria-label="Buscar origem" value="${esc(ui.buscaOrigem)}" data-digitar="busca-origem" data-foco="busca-origem"></div>
+      ${origens.map((x) => `<button class="opcao" data-acao="origem" data-id="${x.id}" aria-pressed="${x.id === estado.origem}" data-foco="origem-${x.id}"><span class="nome">${esc(x.nome)}</span><span class="resumo">${esc(x.resumo)}</span></button>`).join('') || '<p class="dica" style="padding:8px">Nenhuma origem com esse nome.</p>'}`;
+    let det = o ? detalheOrigem(o, 'origem') : vazio('Escolha uma origem na lista', 'A origem diz o que você fazia antes de aventurar-se. Ela dá itens e um benefício, que o app aplica sozinho.');
+    if (ficha.raca && ficha.raca.id === 'meio-elfo') {
+      const o2 = D.origensPorId[estado.escolhas['raca.longa-infancia:origem']];
+      det += `<section class="detalhe sem-anim" style="margin-top:20px"><h2 style="font-size:22px">Longa Infância</h2><div class="sub">Meio-elfo: você recebe o benefício de uma segunda origem (mas não os itens).</div>
+        <label class="campo" style="max-width:360px"><span>Segunda origem</span><select data-mudar="origem2" data-foco="origem2"><option value="">Escolha…</option>${D.origens.slice().sort(porNome).filter((x) => x.id !== estado.origem).map((x) => `<option value="${x.id}" ${o2 && o2.id === x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
+        ${o2 ? detalheOrigem(o2, 'origem2', true) : ''}</section>`;
+    }
+    return moldura('origem', 'Origem', 'Sua vida antes da aventura. O benefício e os itens entram na ficha automaticamente; aqui ficam só as escolhas que a origem pede.',
+      `<div class="mestre-detalhe"><div class="opcoes" data-rolagem="lista-origem" role="group" aria-label="Origens">${lista}</div><div>${det}</div></div>`);
+  }
+  function detalheOrigem(o, chave, embutido) {
+    const fonte = ficha.fontes.find((f) => f.chave === chave);
+    const aplicado = (o.efeitos || []).map(descreverEfeito).filter(Boolean);
+    const escolhas = fonte ? fonte.escolhas.map((e) => controleEscolha(e, fonte)).join('') : '';
+    const temItemEscolha = !embutido && o.itens.some((it) => it.escolha || it.alternativa || it.livre || it.dinheiro);
+    const itensTxt = (G.gerado.origens[o.id] || {}).itens;
+    const corpo = `${embutido ? `<h3>${esc(o.nome)}${pag('LB', o.pagina)}</h3>` : `<h2>${esc(o.nome)}</h2><div class="sub">Livro básico, p. ${esc(o.pagina)}</div><div class="desc regra">${md(o.descricao)}</div>`}
+      <h3>Benefício</h3><div class="regra">${md(o.beneficio)}</div>
+      ${!embutido && itensTxt ? `<h3>Itens</h3><div class="regra">${md(itensTxt)}</div>` : ''}
+      ${aplicado.length ? `<div class="nota ok">${ic('check')}<div>Já aplicado na ficha: ${esc(aplicado.join('; '))}.</div></div>` : ''}
+      ${o.nota ? `<div class="nota info">${ic('info')}<div>${esc(o.nota)}</div></div>` : ''}
+      ${escolhas ? `<div class="escolhas-bloco">${escolhas}</div>` : ''}
+      ${temItemEscolha ? `<div class="nota info">${ic('info')}<div>Os itens com escolha (arma, item livre, dinheiro) ficam no passo Equipamento. ${irBtn('equipamento')}</div></div>` : ''}`;
+    return embutido ? corpo : `<article class="detalhe ${ui.entrar ? '' : 'sem-anim'}">${corpo}</article>`;
+  }
+
+  // ---------- passo: perícias ----------
+  function passoPericias() {
+    const c = ficha.classe;
+    if (!c) return moldura('pericias', 'Perícias', '', vazio('Escolha a classe primeiro', 'As perícias treinadas começam pela classe.', irBtn('classe')));
+    const E = estado.escolhas;
+    const blocos = [];
+    const grupoClasse = (x) => x.fonte.chave === 'classe.pericias';
+    // automáticas
+    const auto = ficha.efeitos.filter((x) => x.t === 'treino' && !(x.fonte.chave === 'classe.pericias' && !x.fixa) && x.fonte.chave !== 'int.pericias' && x.fonte.chave !== 'raca.versatil' && !(x.fonte.chave === 'classe.pericias' && x.fixa && c.ou.some((par) => par.includes(x.p))));
+    blocos.push(`<h2 class="secao">Já treinadas</h2><p class="dica">Vêm da classe, da raça e da origem. Se a origem repete uma perícia que você já tem, ela vira +2 nessa perícia (LB p. 63).</p>
+      <div class="chips">${agruparTreino(auto, c).map((g) => `<span class="chip fixa">${esc(nomePer(g.p))} <small>${esc(g.de.join(', '))}${g.de.length > 1 ? ' · +2' : ''}</small></span>`).join('') || '<span class="dica">Nenhuma ainda.</span>'}</div>`);
+    // "ou"
+    c.ou.forEach((par, i) => {
+      const v = E['classe:ou' + i];
+      blocos.push(`<h2 class="secao">${esc(par.map(nomePer).join(' ou '))}</h2><div class="chips">${par.map((p) => {
+        const motivo = v !== p ? treinadaFora(p, (x) => grupoClasse(x) && x.fixa) : null;
+        return `<button class="chip" data-acao="escolha" data-chave="classe:ou${i}" data-v="${p}" aria-pressed="${v === p}" ${motivo ? 'disabled' : ''} data-foco="ou${i}-${p}">${v === p ? ic('check') : ''}${esc(nomePer(p))}${motivo ? ` <small>(${esc(motivo)})</small>` : ''}</button>`;
+      }).join('')}</div>`);
+    });
+    // de classe
+    const selC = E['classe:pericias'] || [];
+    blocos.push(`<h2 class="secao">Perícias de ${esc(c.nome.toLowerCase())} ${contador(selC.length, c.quantidade)}</h2>
+      ${chipsPericias('classe:pericias', c.lista, c.quantidade, selC, (x) => grupoClasse(x) && !x.fixa)}${oficioEsp('classe:pericias', selC)}`);
+    // por Int
+    const selI = E['int:pericias'] || [];
+    const qI = ficha.qtdInt;
+    blocos.push(`<h2 class="secao">Por Inteligência ${qI > 0 ? contador(selI.length, qI) : ''}</h2>
+      ${qI > 0 ? `<p class="dica">Sua Inteligência é ${ficha.atributos.int}: escolha ${qI} perícia${qI > 1 ? 's' : ''} qualquer.</p>${chipsPericias('int:pericias', D.pericias.map((p) => p.id), qI, selI, (x) => x.fonte.chave === 'int.pericias')}${oficioEsp('int:pericias', selI)}`
+        : `<p class="dica">Sua Inteligência é ${String(ficha.atributos.int).replace('-', '–')}: nenhuma perícia extra.${selI.length ? ' <button class="btn peq" data-acao="limpar" data-chave="int:pericias">Desmarcar as escolhidas</button>' : ''}</p>`}`);
+    // Versátil
+    if (ficha.raca && ficha.raca.id === 'humano') {
+      const v = E['raca.versatil:versatil'] || { pericias: [] };
+      const max = v.troca ? 1 : 2;
+      blocos.push(`<h2 class="secao">Versátil <small>humano, LB p. 17</small> ${contador((v.pericias || []).length, max)}</h2>
+        <label class="check" style="margin-bottom:6px"><input type="checkbox" data-mudar="versatil-troca" ${v.troca ? 'checked' : ''}> Trocar uma das perícias por um poder geral (escolhido no passo Poderes)</label>
+        ${chipsPericias('raca.versatil:versatil', D.pericias.map((p) => p.id), max, v.pericias || [], (x) => x.fonte.chave === 'raca.versatil', 'pericias')}${oficioEsp('raca.versatil:versatil', v.pericias || [], 'pericias')}`);
+    }
+    // Especialista
+    if (c.id === 'ladino') {
+      const v = E['classe:especialista'] || [];
+      const q = Math.max(0, ficha.atributos.int);
+      blocos.push(`<h2 class="secao">Especialista <small>ladino, LB p. 49</small> ${q ? contador(v.length, q) : ''}</h2>
+        <p class="dica">Escolha perícias treinadas em número igual à sua Inteligência. Nelas você pode gastar 1 PM para dobrar o bônus de treinamento.</p>
+        ${q ? chipsLista({ chave: 'classe:especialista', opcoes: ficha.treinadas.map((p) => ({ v: p, n: nomePer(p) })), max: q, valor: v }) : '<p class="dica">Com Inteligência 0 ou menos, nenhuma.</p>'}`);
+    }
+    // tabela
+    blocos.push(`<h2 class="secao">Resultado</h2><div class="rolavel"><table class="tabela"><thead><tr><th>Perícia</th><th class="n">Total</th><th class="n">½ nível</th><th class="n">Atributo</th><th class="n">Treino</th><th class="n">Outros</th><th>Treinada por</th></tr></thead><tbody>
+      ${ficha.pericias.map((p) => `<tr class="${p.utilizavel ? '' : 'apagada'}"><td>${esc(p.nome)}${p.somenteTreinada ? ' <span class="pag" title="Somente treinada">✶</span>' : ''}</td><td class="n total">${p.utilizavel ? sinal(p.total) : '—'}</td><td class="n">${p.metadeNivel}</td><td class="n">${sinal(p.atrValor)} <span class="pag">${R.ABREV[p.atributo]}</span></td><td class="n">${p.treino ? '+' + p.treino : ''}</td><td class="n" title="${esc(p.detalhes.map((d) => d.de + ' ' + sinal(d.v)).join('; '))}">${p.outros ? sinal(p.outros) : ''}</td><td class="pag">${esc(p.fonteTreino ? p.fonteTreino.replace('Perícias de ', '').replace('Perícias por Inteligência', 'Inteligência') : '')}</td></tr>`).join('')}
+      </tbody></table></div><p class="dica" style="margin-top:6px">✶ Somente treinada: sem treino, não pode ser usada.</p>`);
+    return moldura('pericias', 'Perícias', 'Perícia = metade do nível + atributo + treino (+2 no 1º nível). Marque as que a classe e a Inteligência deixam escolher.', blocos.join(''));
+  }
+  function agruparTreino(efs, c) {
+    const grupos = [];
+    efs.forEach((x) => {
+      const de = x.fonte.chave === 'classe.pericias' ? c.nome : x.fonte.nome.replace(' (Longa Infância)', '');
+      const g = grupos.find((y) => y.p === x.p);
+      if (g) { if (!g.de.includes(de)) g.de.push(de); } else grupos.push({ p: x.p, de: [de] });
+    });
+    return grupos;
+  }
+  function chipsPericias(chave, ids, max, sel, ehDoGrupo, sub) {
+    const opcoes = ids.map((id) => ({ v: id, n: nomePer(id) })).sort((a, b) => a.n.localeCompare(b.n, 'pt'));
+    const selBase = sel.map((s) => s.split(':')[0]);
+    return `<div class="chips">${opcoes.map((o) => {
+      const on = selBase.includes(o.v);
+      const motivo = !on && o.v !== 'oficio' ? treinadaFora(o.v, ehDoGrupo) : null;
+      const cheio = !on && sel.length >= max;
+      return `<button class="chip" data-acao="pericia" data-chave="${chave}" data-v="${o.v}" data-max="${max}" ${sub ? `data-sub="${sub}"` : ''} aria-pressed="${on}" ${motivo || cheio ? 'disabled' : ''} data-foco="${chave}|${o.v}">${on ? ic('check') : ''}${esc(o.n)}${motivo ? ` <small>(${esc(motivo)})</small>` : ''}</button>`;
+    }).join('')}</div>`;
+  }
+  function oficioEsp(chave, sel, sub) {
+    const of = sel.find((s) => s.startsWith('oficio:'));
+    if (!of) return '';
+    return `<label class="campo" style="max-width:320px;margin-top:8px"><span>Qual ofício?</span><input type="text" list="lista-oficios" value="${esc(of.split(':')[1])}" data-mudar="oficio-esp" data-chave="${chave}" ${sub ? `data-sub="${sub}"` : ''} data-antigo="${esc(of)}" data-foco="of-${chave}"></label>`;
+  }
+
+  // ---------- passo: poderes ----------
+  const GRUPOS = { combate: 'Combate', destino: 'Destino', fabricacao: 'Fabricação', magia: 'Magia' };
+  function vagasDePoder() {
+    const vagas = [];
+    ficha.fontes.forEach((f) => f.escolhas.forEach((e) => {
+      if (e.tipo === 'poder') vagas.push({ chave: e.chave, rotulo: e.rotulo || 'Poder geral', grupo: e.grupo || null, de: f.nome, valor: estado.escolhas[e.chave] });
+      if (e.tipo === 'versatil' && (estado.escolhas[e.chave] || {}).troca) vagas.push({ chave: e.chave, sub: 'poder', rotulo: 'Poder geral (Versátil)', grupo: null, de: f.nome, valor: (estado.escolhas[e.chave] || {}).poder });
+    }));
+    return vagas;
+  }
+  function contextoPreReq() {
+    return { atributos: ficha.atributos, treinadas: ficha.treinadas, nivel: ficha.nivel, classe: ficha.classe, prof: ficha.prof, conjurador: ficha.conjurador, circuloMax: ficha.conjurador ? 1 : 0, poderesIds: ficha.poderes.map((p) => p.poder.id) };
+  }
+  function statusPreReq(p, ignorar) {
+    if (!p.preRequisito) return { cls: 'ok', icone: 'check', txt: 'Sem pré-requisito', ordem: 0 };
+    const r = R.avaliarPreRequisito(p.preRequisito, contextoPreReq(), ignorar);
+    if (r.ok === true) return { cls: 'ok', icone: 'check', txt: 'Cumpre: ' + p.preRequisito, ordem: 0 };
+    if (r.ok === false) return { cls: 'nao', icone: 'x', txt: 'Falta: ' + r.faltas.join('; '), ordem: 2 };
+    return { cls: 'talvez', icone: 'pergunta', txt: 'Confira com o mestre: ' + r.desconhecidos.join('; '), ordem: 1 };
+  }
+  function passoPoderes() {
+    if (!(estado.raca && estado.classe && estado.origem)) return moldura('poderes', 'Poderes', '', vazio('Escolha raça, classe e origem antes', 'Os poderes do 1º nível vêm delas, e os pré-requisitos dependem da ficha montada.'));
+    const vagas = vagasDePoder();
+    if (!vagas.length) {
+      return moldura('poderes', 'Poderes', '', vazio('Nenhum poder para escolher no 1º nível', 'Com esta combinação não há poder geral no 1º nível. Humanos (Versátil, trocando uma perícia), hobgoblins (Militarista) e as origens Criança da Guerra, Herdeiro e Isolado dão um. Os poderes de classe começam no 2º nível.'));
+    }
+    const ocupados = vagas.filter((v) => v.valor && v.valor.id);
+    const html = vagas.map((vg) => {
+      const val = vg.valor || {};
+      const p = D.poderesPorId[val.id];
+      const id = vg.chave + (vg.sub ? '.' + vg.sub : '');
+      const trocando = !p || ui.trocando[id];
+      let escolhido = '';
+      if (p) {
+        const st = statusPreReq(p, p.id);
+        escolhido = `<div class="escolhido"><div class="slot-cab"><strong>${esc(p.nome)}</strong><span class="prereq ${st.cls}">${ic(st.icone)}${esc(st.txt)}</span></div>
+          <div class="regra" style="margin-top:6px">${md(p.texto)}</div><p class="pag">${GRUPOS[p.grupo] || ''} · LB p. ${esc(p.pagina)}</p>
+          ${p.parametro ? controleParametro(p, vg, val) : ''}
+          ${trocando ? '' : `<div class="exportar"><button class="btn peq" data-acao="trocar-poder" data-id="${esc(id)}">Trocar</button><button class="btn peq discreto" data-acao="poder" data-chave="${vg.chave}" ${vg.sub ? `data-sub="${vg.sub}"` : ''} data-id="">Desfazer escolha</button></div>`}</div>`;
+      }
+      let picker = '';
+      if (trocando) {
+        const termo = D.semAcento((ui.buscaPoder[id] || '').trim().toLowerCase());
+        const grupo = vg.grupo || ui.grupoPoder[id] || '';
+        const ocupadosOutros = ocupados.filter((o) => o !== vg).map((o) => o.valor.id);
+        const lista = D.poderes.filter((x) => (!grupo || x.grupo === grupo) && (!termo || D.semAcento((x.nome + ' ' + (x.preRequisito || '')).toLowerCase()).includes(termo)))
+          .map((x) => ({ x, st: statusPreReq(x, val.id), repetido: !x.repetivel && ocupadosOutros.includes(x.id) }))
+          .sort((a, b) => a.st.ordem - b.st.ordem || a.x.nome.localeCompare(b.x.nome, 'pt'));
+        picker = `<div class="filtros"><div class="busca">${ic('busca')}<input type="search" placeholder="Buscar poder ou pré-requisito" aria-label="Buscar poder" value="${esc(ui.buscaPoder[id] || '')}" data-digitar="busca-poder" data-id="${esc(id)}" data-foco="bp-${esc(id)}"></div>
+          ${vg.grupo ? `<span class="fonte-tag">Só ${esc(GRUPOS[vg.grupo].toLowerCase())}</span>` : `<div class="segmentos">${[['', 'Todos'], ...Object.entries(GRUPOS)].map(([k, n]) => `<button data-acao="grupo-poder" data-id="${esc(id)}" data-v="${k}" aria-pressed="${grupo === k}" data-foco="gp-${esc(id)}-${k}">${n}</button>`).join('')}</div>`}
+          ${p ? `<button class="btn peq discreto" data-acao="trocar-poder" data-id="${esc(id)}" data-fechar="1">Cancelar</button>` : ''}</div>
+          <div class="lista-itens" data-rolagem="lp-${esc(id)}">${lista.map(({ x, st, repetido }) => `<div class="it ${x.id === val.id ? 'marcado' : ''} ${st.cls === 'nao' || repetido ? 'bloqueado' : ''}">
+            <div class="it-linha"><button class="marcador redondo" data-acao="poder" data-chave="${vg.chave}" ${vg.sub ? `data-sub="${vg.sub}"` : ''} data-id="${x.id}" aria-pressed="${x.id === val.id}" ${repetido ? 'disabled' : ''} aria-label="Escolher ${esc(x.nome)}" data-foco="pd-${esc(id)}-${x.id}">${ic('check')}</button>
+              <span><span class="titulo">${esc(x.nome)}</span> <span class="meta">${GRUPOS[x.grupo] || ''} · LB p. ${esc(x.pagina)}${repetido ? ' · já escolhido' : ''}</span></span>
+              <span class="prereq ${st.cls}" title="${esc(st.txt)}">${ic(st.icone)}<span class="oculto">${esc(st.txt)}</span></span></div>
+            <details data-id="pd-${esc(id)}-${x.id}"><summary>${x.preRequisito ? `Pré-requisito: ${esc(x.preRequisito)} · ` : ''}ler regra</summary><div class="texto-regra">${md(x.texto)}<p class="prereq ${st.cls}">${ic(st.icone)}${esc(st.txt)}</p></div></details></div>`).join('') || '<p class="dica" style="padding:12px 14px">Nenhum poder com esse filtro.</p>'}</div>`;
+      }
+      return `<div class="slot"><div class="slot-cab"><h3>${esc(vg.rotulo)}</h3><span class="pag">vem de ${esc(vg.de)}</span></div>${escolhido}${picker}</div>`;
+    }).join('');
+    return moldura('poderes', 'Poderes', 'Escolha os poderes que a raça e a origem dão no 1º nível. O app confere os pré-requisitos com a ficha atual: ✓ cumpre, ✗ não cumpre, ? o mestre confere.', html);
+  }
+  function controleParametro(p, vg, val) {
+    const t = p.parametro.tipo;
+    let opcoes = [];
+    if (t === 'pericia') opcoes = D.pericias.filter((x) => !(p.parametro.semAtaque && ['luta', 'pontaria'].includes(x.id))).map((x) => [x.id, x.nome]);
+    if (t === 'proficiencia') opcoes = Object.entries(R.PROFICIENCIAS);
+    if (t === 'arma') opcoes = D.armas.filter((a) => a.proficiencia).slice().sort(porNome).map((a) => [a.id, a.nome]);
+    if (t === 'magia') opcoes = ficha.magias.map((m) => [m.id, m.nome]);
+    return `<label class="campo" style="max-width:340px;margin-top:10px"><span>${esc(p.parametro.rotulo)}</span><select data-mudar="poder-param" data-chave="${vg.chave}" ${vg.sub ? `data-sub="${vg.sub}"` : ''} data-foco="pp-${vg.chave}"><option value="">Escolha…</option>${opcoes.map(([v, n]) => `<option value="${esc(v)}" ${val.param === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      ${t === 'magia' && !opcoes.length ? '<p class="dica">Escolha suas magias antes.</p>' : ''}`;
+  }
+
+  // ---------- passo: equipamento ----------
+  const CATS = [
+    ['armas', 'Armas', (c) => c.categoria === 'arma' || c.categoria === 'municao'],
+    ['protecao', 'Armaduras e escudos', (c) => c.categoria === 'armadura' || c.categoria === 'escudo'],
+    ['aventura', 'Aventura', (c) => c.grupo === 'Equipamento de Aventura'],
+    ['ferramentas', 'Ferramentas', (c) => c.grupo === 'Ferramentas'],
+    ['vestuario', 'Vestuário', (c) => c.grupo === 'Vestuário'],
+    ['esotericos', 'Esotéricos', (c) => c.grupo === 'Esotéricos'],
+    ['alquimicos', 'Alquímicos', (c) => /^Alquímicos/.test(c.grupo || '')],
+    ['animais', 'Animais e veículos', (c) => c.grupo === 'Animais' || c.grupo === 'Veículos'],
+  ];
+  function metaItem(c) {
+    if (!c) return '';
+    if (c.categoria === 'arma') return [c.dano, c.critico !== 'x2' ? c.critico : 'x2', c.tipo, c.alcance && c.alcance !== '—' ? 'alcance ' + c.alcance.toLowerCase() : null].filter(Boolean).join(' · ');
+    if (c.categoria === 'armadura' || c.categoria === 'escudo') return `Defesa +${c.defesa} · penalidade ${String(c.penalidade).replace('-', '–')}`;
+    return '';
+  }
+  function selectArma(campo, filtro, valor, rotulo) {
+    const armas = D.armas.filter(filtro).slice().sort(porNome);
+    const grupo = (nome, f) => { const xs = armas.filter(f); return xs.length ? `<optgroup label="${nome}">${xs.map((a) => `<option value="${a.id}" ${a.id === valor ? 'selected' : ''}>${esc(a.nome)} (${esc(a.dano)})</option>`).join('')}</optgroup>` : ''; };
+    const atual = D.catalogo[valor];
+    return `<label class="campo" style="max-width:380px"><span>${rotulo}</span><select ${campo} ><option value="">Escolha…</option>${grupo('Corpo a corpo', (a) => a.proposito === 'corpo')}${grupo('Distância', (a) => a.proposito !== 'corpo')}</select>${atual ? `<span class="pag">${esc(metaItem(atual))} · ${dec(atual.espacos)} esp.</span>` : ''}</label>`;
+  }
+  function controleItemLivre(chaveDado, v, limite, rotulo) {
+    v = v || {};
+    const doCatalogo = Object.values(D.catalogo).filter((c) => (c.preco || 0) <= limite && c.categoria !== 'municao').sort(porNome);
+    return `<div class="campo"><span>${esc(rotulo)}</span>
+      <div class="linha-campos"><label class="campo"><span>Do catálogo (até ${dec(limite)} PP)</span><select data-mudar="item-livre" data-alvo="${chaveDado}" data-campo="ref" data-foco="il-r-${chaveDado}"><option value="">Nenhum (descrever à mão)</option>${doCatalogo.map((c) => `<option value="${c.id}" ${v.ref === c.id ? 'selected' : ''}>${esc(c.nome)} (${dec(c.preco)} PP)</option>`).join('')}</select></label>
+      <label class="campo"><span>${v.ref ? 'Detalhe (opcional)' : 'Descrição do item'}</span><input type="text" value="${esc(v.texto || '')}" placeholder="${v.ref ? 'ex.: com o brasão da família' : 'ex.: anel de sinete do avô'}" data-mudar="item-livre" data-alvo="${chaveDado}" data-campo="texto" data-foco="il-t-${chaveDado}"></label>
+      ${v.ref ? '' : `<label class="campo" style="max-width:120px"><span>Espaços</span><input type="number" min="0" step="0.5" value="${esc(v.espacos == null ? '' : v.espacos)}" data-mudar="item-livre" data-alvo="${chaveDado}" data-campo="espacos" data-foco="il-e-${chaveDado}"></label>`}</div></div>`;
+  }
+  function passoEquipamento() {
+    const c = ficha.classe;
+    if (!c) return moldura('equipamento', 'Equipamento', '', vazio('Escolha a classe primeiro', 'Armas e armaduras iniciais dependem das proficiências da classe.', irBtn('classe')));
+    const eq = estado.equipamento;
+    const prof = ficha.prof;
+    const b = [];
+    // inicial
+    const armaduras = [...D.armadurasIniciais, ...(prof.has('pesada') ? ['brunea'] : [])].map((id) => D.catalogo[id]);
+    const santo = ficha.santo;
+    b.push(`<h2 class="secao">Equipamento inicial <small>LB p. 95</small></h2>
+      <p class="dica">Todo personagem começa com bolsa de lona, saco de dormir e traje de viajante, mais o que vem abaixo.</p>
+      ${selectArma('data-mudar="eq-campo" data-campo="armaSimples" data-foco="eq-simples"', (a) => a.proficiencia === 'simples', eq.armaSimples, 'Uma arma simples')}
+      ${prof.has('marcial') ? selectArma('data-mudar="eq-campo" data-campo="armaMarcial" data-foco="eq-marcial"', (a) => a.proficiencia === 'marcial', eq.armaMarcial, 'Uma arma marcial (você é proficiente)') : ''}
+      ${c.semArmadura ? '<p class="dica">Magos começam sem armadura.</p>' : `<div class="campo"><span>Armadura${prof.has('pesada') ? ' (proficiente em pesadas: pode começar com brunea)' : ''}</span><div class="radio-cartas">${armaduras.map((a) => {
+        let motivo = null;
+        if (c.armadurasPermitidas && !c.armadurasPermitidas.includes(a.id)) motivo = 'druidas não usam metal';
+        if (santo && santo.semArmaduraPesada && a.peso === 'pesada') motivo = 'a norma do santo proíbe';
+        return `<button class="radio-carta" data-acao="armadura" data-id="${a.id}" aria-pressed="${eq.armadura === a.id}" ${motivo ? 'disabled' : ''} data-foco="arm-${a.id}"><b>${esc(a.nome)}</b><span>${esc(metaItem(a))} · ${dec(a.espacos)} esp.${motivo ? ` · ${motivo}` : ''}</span></button>`;
+      }).join('')}</div></div>`}
+      ${prof.has('escudo') && !c.semArmadura ? '<p class="dica">Proficiente com escudos: você também começa com um escudo leve.</p>' : ''}`);
+    // dinheiro
+    const origem = ficha.origem;
+    const itensDinheiro = origem ? origem.itens.map((it, i) => ({ it, i })).filter(({ it }) => it.dinheiro) : [];
+    const e2 = ficha.equipamento;
+    b.push(`<h2 class="secao">Dinheiro</h2>
+      <div class="dinheiro"><label class="campo"><span>Inicial (4d6 PP)</span><input type="number" min="0" value="${eq.dinheiroInicial == null ? '' : esc(eq.dinheiroInicial)}" data-mudar="eq-numero" data-campo="dinheiroInicial" data-foco="din-ini"></label><button class="btn" data-acao="rolar-dinheiro" data-alvo="inicial" data-expr="4d6" data-foco="rolar-din">${ic('dado')}Rolar 4d6</button></div>
+      ${itensDinheiro.map(({ it, i }) => `<div class="dinheiro" style="margin-top:10px"><label class="campo"><span>Da origem (${it.dinheiro} PP)</span><input type="number" min="0" value="${eq.origem[i] == null ? '' : esc(eq.origem[i])}" data-mudar="origem-item" data-i="${i}" data-num="1" data-foco="din-or-${i}"></label><button class="btn" data-acao="rolar-dinheiro" data-alvo="origem" data-i="${i}" data-expr="${it.dinheiro}" data-foco="rolar-din-${i}">${ic('dado')}Rolar ${it.dinheiro}</button></div>`).join('')}
+      <p class="saldo ${e2.dinheiro < 0 ? 'neg' : ''}" style="margin-top:12px">Você tem <strong>${pp(e2.dinheiroBruto)}</strong>${e2.gasto ? `, gastou ${pp(e2.gasto)} e sobram <strong>${pp(e2.dinheiro)}</strong>` : ''}.</p>`);
+    // origem
+    if (origem && origem.itens.some((it) => !it.dinheiro)) {
+      b.push(`<h2 class="secao">Itens da origem <small>${esc(origem.nome)}</small></h2>${origem.itens.map((it, i) => {
+        const v = eq.origem[i];
+        if (it.ref) return `<p class="regra">• ${esc((it.nome || D.catalogo[it.ref].nome) + (it.qtd > 1 ? ' ×' + it.qtd : ''))}</p>`;
+        if (it.arma) return `<p class="regra">• ${esc(it.nome || D.catalogo[it.arma].nome)}</p>`;
+        if (it.nome) return `<p class="regra">• ${esc(it.nome)}</p>`;
+        if (it.escolha === 'arma') {
+          const f = it.filtro || {};
+          return selectArma(`data-mudar="origem-item" data-i="${i}" data-foco="oi-${i}"`, (a) => a.proficiencia && (!f.proficiencia || a.proficiencia === f.proficiencia) && (!f.proposito || a.proposito === f.proposito), v, esc(it.rotulo));
+        }
+        if (it.alternativa) return `<div class="campo"><span>${esc(it.rotulo || 'Escolha um')}</span><div class="radio-cartas">${it.alternativa.map((alt, k) => `<button class="radio-carta" data-acao="origem-alt" data-i="${i}" data-v="${k}" aria-pressed="${v === k}" data-foco="oa-${i}-${k}"><b>${esc(alt.map((x) => D.catalogo[x.ref].nome).join(' + '))}</b><span>${esc(alt.map((x) => metaItem(D.catalogo[x.ref])).filter(Boolean).join(' / '))}</span></button>`).join('')}</div></div>`;
+        if (it.livre) return controleItemLivre('origem.' + i, v, it.limitePP, it.rotulo);
+        return '';
+      }).join('')}`);
+    }
+    const espolio = ficha.fontes.find((f) => f.chave === 'classe') && c.id === 'nobre';
+    if (espolio) b.push(`<h2 class="secao">Espólio <small>nobre, LB p. 51</small></h2>${controleItemLivre('espolio', estado.escolhas['classe:espolio'], 2000, 'Um item de até 2.000 PP')}`);
+    // loja
+    const termo = D.semAcento(ui.loja.busca.trim().toLowerCase());
+    const cat = CATS.find((x) => x[0] === ui.loja.cat) || CATS[0];
+    const achados = Object.values(D.catalogo).filter((x) => (termo ? true : cat[2](x)) && (!termo || D.semAcento(x.nome.toLowerCase()).includes(termo))).sort(porNome).slice(0, 80);
+    b.push(`<h2 class="secao">Comprar</h2>
+      <div class="filtros"><div class="busca">${ic('busca')}<input type="search" placeholder="Buscar em todo o catálogo" aria-label="Buscar item" value="${esc(ui.loja.busca)}" data-digitar="busca-loja" data-foco="busca-loja"></div></div>
+      ${termo ? '' : `<div class="chips" style="margin-bottom:10px">${CATS.map(([k, n]) => `<button class="chip" data-acao="loja-cat" data-v="${k}" aria-pressed="${ui.loja.cat === k}" data-foco="cat-${k}">${n}</button>`).join('')}</div>`}
+      <div class="lista-itens" style="max-height:420px;overflow:auto" data-rolagem="loja">${achados.map((x) => `<div class="it"><div class="it-linha" style="grid-template-columns:1fr auto auto"><span><span class="titulo">${esc(x.nome)}</span> <span class="meta">${esc([metaItem(x), dec(x.espacos || 0) + ' esp.'].filter(Boolean).join(' · '))}</span></span><span class="num">${pp(x.preco || 0)}</span><button class="btn peq" data-acao="comprar" data-ref="${x.id}" aria-label="Comprar ${esc(x.nome)}" data-foco="comp-${x.id}">${ic('mais')}Comprar</button></div></div>`).join('') || '<p class="dica" style="padding:12px 14px">Nada com esse nome.</p>'}</div>`);
+    // mochila
+    const carga = ficha.carga;
+    const lim = ficha.limiteCarga;
+    b.push(`<h2 class="secao">Mochila</h2>
+      <div class="carga"><span>Carga <strong class="num">${dec(carga)}</strong> de ${lim} espaços${ficha.sobrecarregado ? ' · <strong style="color:var(--sangue)">sobrecarregado</strong>' : ''}</span><div class="carga-barra ${ficha.sobrecarregado ? 'sobre' : ''}"><i style="transform:scaleX(${Math.min(1, carga / (lim * 2)).toFixed(3)})"></i></div><span class="pag">A barra vai até o dobro do limite, o máximo que se carrega (LB p. 97).</span></div>
+      <div class="rolavel"><table class="tabela"><thead><tr><th>Item</th><th class="n">Qtd</th><th class="n">Espaços</th><th>De onde</th><th></th></tr></thead><tbody>
+      ${e2.itens.map((it) => {
+        let acoes = '';
+        if (it.usavel) acoes += `<label class="check" style="font-size:14.5px"><input type="checkbox" data-mudar="em-uso" data-chave="${it.chave}" ${it.emUso ? 'checked' : ''}> em uso</label>`;
+        const mc = /^compra\.(\d+)$/.exec(it.chave);
+        if (mc) acoes += `<span class="passador" style="margin-left:6px"><button data-acao="compra-qtd" data-i="${mc[1]}" data-d="-1" aria-label="Menos" data-foco="cq-${mc[1]}-">${ic('menos')}</button><output class="num">${it.qtd}</output><button data-acao="compra-qtd" data-i="${mc[1]}" data-d="1" aria-label="Mais" data-foco="cq-${mc[1]}+">${ic('mais')}</button></span>`;
+        const mx = /^extra\.(\d+)$/.exec(it.chave);
+        if (mx) acoes += `<button class="btn peq discreto" data-acao="extra-remover" data-i="${mx[1]}" aria-label="Remover ${esc(it.nome)}">${ic('x')}</button>`;
+        return `<tr><td>${esc(it.nome)}${metaItem(it.dados) ? ` <span class="pag">${esc(metaItem(it.dados))}</span>` : ''}</td><td class="n">${it.qtd}</td><td class="n">${dec(it.espacos)}</td><td class="pag">${esc(it.origem)}</td><td style="white-space:nowrap">${acoes}</td></tr>`;
+      }).join('')}</tbody></table></div>
+      <div class="extra-linha"><label class="campo"><span>Anotar item à mão</span><input type="text" id="extra-nome" placeholder="ex.: carta da irmã"></label><label class="campo estreito"><span>Espaços</span><input type="number" id="extra-esp" min="0" step="0.5" value="0"></label><button class="btn" data-acao="extra-add">${ic('mais')}Anotar</button></div>`);
+    return moldura('equipamento', 'Equipamento', 'Itens iniciais, os da origem, o dinheiro e as compras. Armaduras e escudos marcados “em uso” contam na Defesa.', b.join(''));
+  }
+
+  // ---------- passo: magias ----------
+  function passoMagias() {
+    const c = ficha.classe;
+    if (!c) return moldura('magias', 'Magias', '', vazio('Escolha a classe primeiro', 'Bardos, clérigos, druidas e magos lançam magias.', irBtn('classe')));
+    const concedidas = ficha.magias.filter((m) => m.de !== c.nome);
+    const blocoConcedidas = concedidas.length ? `<h2 class="secao">Magias concedidas</h2><div class="lista-itens">${concedidas.map((m) => `<div class="it"><div class="it-linha" style="grid-template-columns:1fr auto"><span><span class="titulo">${esc(m.nome)}</span> <span class="meta">de ${esc(m.de)} · ${R.ABREV[m.atributo]}</span></span><span class="num">${m.custo} PM · CD ${m.cd}</span></div><details data-id="mc-${m.id}"><summary style="padding-left:14px">ler magia</summary><div class="texto-regra" style="padding-left:14px">${textoMagia(m.magia)}</div></details></div>`).join('')}</div>` : '';
+    if (!c.magias) return moldura('magias', 'Magias', '', vazio('Sua classe não lança magias', 'Algumas raças e origens concedem magias (cambionte, aberrante com Magia Bizarra, Receptáculo); elas aparecem aqui.') + blocoConcedidas);
+    const lista = R.listaDeMagiasDaClasse(estado, D.classesPorId[estado.classe]);
+    if (!lista) return moldura('magias', 'Magias', '', vazio(c.id === 'clerigo' ? 'Escolha o santo primeiro' : 'Escolha a tradição primeiro', c.id === 'clerigo' ? 'A lista de magias do clérigo é a do santo.' : 'A lista de magias do mago é a da tradição.', irBtn('classe')) + blocoConcedidas);
+    const qtd = c.magias.iniciais + (ficha.tradicao && ficha.tradicao.magiasExtras ? ficha.tradicao.magiasExtras : 0);
+    const sel = estado.magias;
+    const atr = ficha.atrMagia;
+    const elemento = ficha.tradicao && ficha.tradicao.id === 'elemental' ? estado.escolhas['tradicao:elemento'] : null;
+    const cd = ficha.cdBase + ficha.atributos[atr];
+    const magias = lista.ids.map((id) => D.magias[id]).sort(porNome);
+    const fora = sel.filter((id) => !lista.ids.includes(id) && D.magias[id]);
+    return moldura('magias', 'Magias', `Escolha ${qtd} magias de 1º círculo da lista ${esc(lista.nome.startsWith('Tradição') ? 'da ' + lista.nome : lista.nome === c.nome ? 'de ' + c.nome.toLowerCase() : 'de ' + lista.nome)}. Cada uma custa 1 PM; a CD é ${cd} (10 + ${R.ABREV[atr]}).`,
+      `${ficha.tradicao && ficha.tradicao.id === 'elemental' && !elemento ? `<div class="nota pendente">${ic('info')}<div>Escolha o tipo de dano da Tradição Elemental no passo Classe: você não aprende magias de dano dos outros tipos (LB p. 55). ${irBtn('classe')}</div></div>` : ''}
+      <h2 class="secao">${esc(lista.nome)} ${contador(sel.length - fora.length, qtd)}</h2>
+      ${fora.length ? `<div class="nota alerta">${ic('alerta')}<div>Fora desta lista: ${esc(fora.map((id) => D.magias[id].nome).join(', '))}. <button class="btn peq" data-acao="magias-limpar-fora">Desmarcar</button></div></div>` : ''}
+      <div class="lista-itens">${magias.map((m) => {
+        const on = sel.includes(m.id);
+        let motivo = null;
+        if (elemento) { const te = R.tiposElementais(m); const outros = te.tipos.filter((t) => t !== elemento); if (outros.length && !te.escolhaLivre) motivo = 'causa dano de ' + outros.join(' e '); }
+        const cheio = !on && sel.length - fora.length >= qtd;
+        return `<div class="it ${on ? 'marcado' : ''} ${motivo ? 'bloqueado' : ''}"><div class="it-linha"><button class="marcador" data-acao="magia" data-id="${m.id}" data-max="${qtd}" aria-pressed="${on}" ${(cheio || motivo) && !on ? 'disabled' : ''} aria-label="${esc(m.nome)}" data-foco="mg-${m.id}">${ic('check')}</button>
+          <span><span class="titulo">${esc(m.nome)}</span> ${fonteTag(m.fonte)} <span class="meta">${esc(resumoMagia(m))}</span></span>${motivo ? `<span class="prereq nao">${esc(motivo)}</span>` : '<span></span>'}</div>
+          <details data-id="mg-${m.id}"><summary>ler magia</summary><div class="texto-regra">${textoMagia(m)}</div></details></div>`;
+      }).join('')}</div>${blocoConcedidas}`);
+  }
+
+  // ---------- passo: toques finais ----------
+  const NOMES = {
+    humano: 'Artus, Blanche, Cenrik, Charlisa, Clem, Cori, Cynenn, Denissa, Dennet, Desmond, Dirk, Dunstan, Edith, Edwin, Evon, Fran, Godric, Hild, Jenna, Jesper, Kliara, Kanvisdalkin, Klaude, Kloe, Laine, Lash, Leostan, Lori, Lucee, Lucian, Lutec, Luther, Madilyn, Malree, Mariet, Mildred, Misha, Nico, Odessa, Osbert, Oswin, Reiner, Ric, Sig, Trisha, Ulric, Vitus, Vonne, Wynnstan, Zoe',
+    anao: 'Atha, Beldur, Beredelor, Beremor, Branmir, Boral, Dairam, Demar, Falinda, Garinar, Garvaris, Geragar, Ghim, Goridrin, Gossin, Hulin, Hulthur, Janaca, Javan, Jerrin, Kalahan, Karav, Katan, Kenna, Krothogrihm, Mara, Melinda, Renthur, Rulen, Temugor, Tordar, Vargar, Veron, Voltag',
+    elfo: 'Algarion, Bastor, Beremes, Delenesse, Delior, Derfel, Dregor, Eldril, Elhael, Eluchanar, Filvendor, Haustur, Kymil, Lestane, Mormerile, Neithor, Neraka, Gabrelene, Olera, Olica, Rathian, Riros, Rothruin, Sabrelini, Selesse, Sogor, Solchion, Sunniva, Tarathiel, Telendil',
+    gigante: 'Badda, Bertina, Burga, Chazz, Ebba, Fina, Gabo, Garr, Gena, Gisse, Ilserr, Joli, Jule, Jutta, Jurgen, Leah, Keefer, Klorr, Kolos, Lotte, Manon, Nolde, Noli, Oto, Udo, Ren, Uwwe, Volkerr, Vern, Vi, Wassa, Wulf',
+    hobgoblin: 'Arm-Koss, Ekk-Mauril, Fleu-Rett, Gas-Thann, Gis-Riss, Jul-Tarr, Kond-Ratt, Lors-Tonn, Lou-Farr, Mad-Lenn, Nov-Bert, Reg-Octav, Shelli-Brass, Sim-Tran, Sir-Zadd, Vel-Tenan',
+    apelidos: 'Asco, Cabeça, Casto, Dentinho, Fortão, Manchado, Sinistro, Tenebrosa, Zoio',
+  };
+  const listaNomes = (k) => NOMES[k].split(', ');
+  function sugerirNome() {
+    const r = estado.raca;
+    const sorteia = (xs) => xs[Math.floor(Math.random() * xs.length)];
+    if (r === 'meio-elfo') return Math.random() < 0.5 ? sorteia(listaNomes('humano')) + ' ' + sorteia(listaNomes('elfo')) : sorteia(listaNomes(Math.random() < 0.5 ? 'humano' : 'elfo'));
+    if (r === 'aberrante') return Math.random() < 0.5 ? sorteia(listaNomes('apelidos')) : sorteia(listaNomes('humano'));
+    return sorteia(listaNomes(NOMES[r] ? r : 'humano'));
+  }
+  function passoToques() {
+    const d = estado.descricao;
+    const campo = (k, rotulo, ph, area) => `<label class="campo"><span>${rotulo}</span>${area ? `<textarea data-digitar="descricao" data-campo="${k}" placeholder="${esc(ph)}" data-foco="d-${k}">${esc(d[k])}</textarea>` : `<input type="text" value="${esc(d[k])}" data-digitar="descricao" data-campo="${k}" placeholder="${esc(ph)}" data-foco="d-${k}">`}</label>`;
+    return moldura('toques', 'Toques finais', 'Nome, idade e quem é o personagem por dentro (LB p. 71–73). Nada disso muda números; tudo vai para a ficha e para o anexo do PDF.',
+      `<div class="linha-campos" style="max-width:760px">
+        <div>${campo('personagem', 'Nome do personagem', 'ex.: Beldur Martelo-Fundo')}<button class="btn peq discreto" style="margin:-8px 0 12px" data-acao="sugerir-nome">${ic('dado')}Sugerir um nome do livro</button></div>
+        ${campo('jogador', 'Jogador(a)', 'quem vai jogar')}
+        <div>${campo('idade', 'Idade', '16 a 21 anos')}<button class="btn peq discreto" style="margin:-8px 0 12px" data-acao="rolar-idade">${ic('dado')}Rolar 1d6+15</button></div>
+      </div>
+      <div style="max-width:760px">
+        ${campo('aparencia', 'Aparência', 'Como os outros o veem: altura, roupas, cicatrizes, um detalhe marcante.', true)}
+        ${campo('personalidade', 'Personalidade', 'Dois ou três traços. Como reage a perigo, a autoridade, a um pedido de ajuda?', true)}
+        ${campo('historico', 'Histórico', 'De onde vem, o que a origem significou na vida dele e por que virou aventureiro.', true)}
+        ${campo('objetivo', 'Objetivo', 'O que quer conquistar, proteger ou descobrir.', true)}
+      </div>`);
+  }
+
+  // ---------- passo: ficha e PDF ----------
+  function passoResumo() {
+    const f = ficha;
+    const pend = pendencias();
+    const porPasso = {};
+    pend.forEach((p) => { (porPasso[p.passo] = porPasso[p.passo] || []).push(p.texto); });
+    const d = estado.descricao;
+    const titulo = [f.classe ? (f.classe.nome + (f.santo ? ' de ' + f.santo.nome : '') + (f.tradicao ? ' (' + f.tradicao.nome.replace('Tradição ', '') + ')' : '')) + ' 1' : null, f.raca && f.raca.nome, f.origem && 'origem ' + f.origem.nome + (f.origem2 ? ' e ' + f.origem2.nome.replace(' (Longa Infância)', '') : '')].filter(Boolean).join(' · ');
+    const det = (lista) => lista.map((x) => `${x.de} ${sinal(x.v)}`).join(', ');
+    return moldura('resumo', 'Ficha e PDF', 'Confira a ficha e baixe o PDF. Ele usa a ficha oficial editável: os campos continuam editáveis depois.',
+      `${pend.length ? `<div class="nota pendente">${ic('info')}<div><strong>Ainda falta escolher:</strong><ul>${Object.entries(porPasso).map(([p, xs]) => `<li>${esc(nomePasso(p))}: ${esc(xs.join('; '))} <button class="btn peq discreto" data-acao="ir" data-passo="${p}">ir</button></li>`).join('')}</ul><p style="margin:6px 0 0">Dá para gerar o PDF mesmo assim; os campos ficam em branco.</p></div></div>` : `<div class="nota ok">${ic('check')}<div>Ficha completa.</div></div>`}
+      ${f.avisos.length ? `<div class="nota alerta">${ic('alerta')}<div><strong>Atenção:</strong><ul>${f.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div></div>` : ''}
+      <div class="exportar">
+        <button class="btn primario" data-acao="pdf" ${ui.gerando ? 'disabled' : ''}>${ui.gerando ? '<span class="carregando"></span>Gerando…' : ic('pdf') + 'Baixar PDF editável'}</button>
+        <label class="check"><input type="checkbox" data-mudar="anexo" ${ui.anexo ? 'checked' : ''}> Incluir anexo com as regras (habilidades, magias, itens)</label>
+      </div>
+      <div class="exportar"><button class="btn" data-acao="salvar-json">${ic('salvar')}Salvar ficha (.json)</button><span class="dica">Para abrir de novo aqui, em outro navegador ou computador.</span></div>
+      <div class="folha">
+        <section class="largo"><h3>${esc(d.personagem || 'Personagem sem nome')}</h3><p class="regra" style="margin:0">${esc(titulo || 'Raça, classe e origem ainda não escolhidas')}${d.jogador ? ` · jogador(a): ${esc(d.jogador)}` : ''}${d.idade ? ` · ${esc(d.idade)} anos` : ''}</p></section>
+        <section><h3>Atributos</h3><div class="painel-atrs" style="margin:0">${R.ATRS.map((k) => `<div><small>${R.ABREV[k].toUpperCase()}</small><b>${String(f.atributos[k]).replace('-', '–')}</b></div>`).join('')}</div>
+          <table class="tabela" style="margin-top:10px"><tbody>
+            <tr><td>PV</td><td class="n total">${f.pv ?? '—'}</td><td class="pag">${esc(det(f.pvDet))}</td></tr>
+            <tr><td>PM</td><td class="n total">${f.pm ?? '—'}</td><td class="pag">${esc(det(f.pmDet))}</td></tr>
+            <tr><td>Defesa</td><td class="n total">${f.defesa.total}</td><td class="pag">10${f.defesa.atributo ? ` + ${R.ABREV[f.defesa.atributo]} ${f.defesa.valorAtributo}` : ''}${f.defesa.armadura ? ` + armadura ${f.defesa.armadura}` : ''}${f.defesa.escudo ? ` + escudo ${f.defesa.escudo}` : ''}${f.defesa.detalhes.length ? ' + ' + esc(det(f.defesa.detalhes)) : ''}</td></tr>
+            <tr><td>Deslocamento</td><td class="n total">${f.deslocamento}m</td><td class="pag">${esc(f.tamanho)}${f.rd ? ` · RD ${f.rd}` : ''}${f.sentidos.length ? ' · ' + esc(f.sentidos.join(', ')) : ''}</td></tr>
+          </tbody></table></section>
+        <section><h3>Ataques</h3>${f.ataques.length ? `<table class="tabela"><thead><tr><th>Arma</th><th class="n">Teste</th><th>Dano</th><th>Crítico</th></tr></thead><tbody>${f.ataques.map((a) => `<tr><td>${esc(a.nome)}${a.notas.length ? `<div class="pag">${esc(a.notas.join('; '))}</div>` : ''}</td><td class="n total">${esc(a.testeTexto)}</td><td>${esc(a.dano)}</td><td>${esc(a.critico)}</td></tr>`).join('')}</tbody></table>` : '<p class="dica">Nenhuma arma ainda.</p>'}
+          <h3 style="margin-top:16px">Proficiências</h3><p class="regra" style="margin:0">Armas simples, armaduras leves${f.proficiencias.length ? ', ' + esc(f.proficiencias.join(', ').toLowerCase()) : ''}.</p></section>
+        <section><h3>Perícias</h3><table class="tabela"><tbody>${f.pericias.filter((p) => p.treinada || p.outros).map((p) => `<tr><td>${esc(p.nome)}${p.treinada ? '' : ' <span class="pag">(não treinada)</span>'}</td><td class="n total">${sinal(p.total)}</td></tr>`).join('') || '<tr><td class="dica">Nenhuma treinada ainda.</td></tr>'}</tbody></table><p class="pag" style="margin-top:6px">As outras ficam na ficha com o bônus do atributo.</p></section>
+        <section><h3>Habilidades e poderes</h3><ul class="simples">${f.habilidades.map((h) => `<li><strong>${esc(h.tipo === 'santo' ? 'Poder concedido (' + h.nome + ')' : h.nome)}</strong>${h.resumo ? ': ' + esc(h.resumo) : ''}</li>`).join('') || '<li class="dica">Nada ainda.</li>'}</ul>
+          ${f.magias.length ? `<h3 style="margin-top:16px">Magias</h3><ul class="simples">${f.magias.map((m) => `<li><strong>${esc(m.nome)}</strong> · ${m.custo} PM · CD ${m.cd}</li>`).join('')}</ul>` : ''}</section>
+        <section class="largo"><h3>Equipamento</h3><p class="regra" style="margin:0">${esc(f.equipamento.itens.map((i) => i.nome + (i.qtd > 1 ? ' ×' + i.qtd : '')).join(', ') || '—')}</p><p class="pag" style="margin:6px 0 0">${pp(f.equipamento.dinheiro)} · carga ${dec(f.carga)}/${f.limiteCarga}</p></section>
+      </div>`);
+  }
+
+  const RENDER = { inicio: passoInicio, atributos: passoAtributos, raca: passoRaca, classe: passoClasse, origem: passoOrigem, pericias: passoPericias, poderes: passoPoderes, equipamento: passoEquipamento, magias: passoMagias, toques: passoToques, resumo: passoResumo };
+
+  // ---------- render ----------
+  const elNav = document.getElementById('nav');
+  const elCorpo = document.getElementById('corpo');
+  const elPainel = document.getElementById('painel');
+
+  function renderNav() {
+    const pend = {};
+    pendencias().forEach((p) => { pend[p.passo] = (pend[p.passo] || 0) + 1; });
+    elNav.innerHTML = `<ol>${PASSOS.map((p, i) => {
+      const n = pend[p.id] || 0;
+      const feito = !n && passoCompleto(p.id) && p.id !== 'resumo';
+      return `<li class="${feito ? 'feito' : ''} ${p.id === passoAtual ? 'atual' : ''}"><button data-acao="ir" data-passo="${p.id}" ${p.id === passoAtual ? 'aria-current="step"' : ''}><span class="n">${feito ? ic('check') : i}</span><span>${p.nome}</span>${n ? `<span class="pend" title="${n} pendência(s)">${n}</span>` : ''}</button></li>`;
+    }).join('')}</ol>
+    <div class="rodape-nav">Regras de <em>A Lenda de Ghanor RPG</em> (Jambô)${comDB() ? ' e da <em>Dragão Brasil Especial Ghanor</em>' : ''}.</div>`;
+  }
+
+  function centralizarPasso() {
+    const atual = elNav.querySelector('.atual');
+    if (atual && elNav.scrollWidth > elNav.clientWidth) elNav.scrollLeft = atual.offsetLeft - (elNav.clientWidth - atual.offsetWidth) / 2;
+  }
+  function renderPainel() {
+    const f = ficha;
+    const d = estado.descricao;
+    const quem = [f.raca && f.raca.nome, f.classe && f.classe.nome + ' 1', f.origem && f.origem.nome].filter(Boolean).join(' · ') || 'Raça, classe e origem ainda em aberto';
+    const pend = pendencias();
+    const treinadas = f.pericias.filter((p) => p.treinada);
+    elPainel.innerHTML = `<div class="painel-in">
+      <div class="ident"><h2>${esc(d.personagem || 'Sem nome')}</h2><p class="quem">${esc(quem)}</p></div>
+      <div class="painel-atrs">${R.ATRS.map((k) => `<div title="${R.NOME_ATR[k]}"><small>${R.ABREV[k].toUpperCase()}</small><b>${String(f.atributos[k]).replace('-', '–')}</b></div>`).join('')}</div>
+      <div class="painel-stats"><div><small>PV</small><b>${f.pv ?? '—'}</b></div><div><small>PM</small><b>${f.pm ?? '—'}</b></div><div><small>Defesa</small><b>${f.defesa.total}</b></div><div><small>Desloc.</small><b>${f.deslocamento}m</b></div></div>
+      <div class="bloco-extra">
+        <h3>Perícias treinadas</h3>${treinadas.length ? `<ul>${treinadas.map((p) => `<li><span>${esc(p.nome)}</span><b>${sinal(p.total)}</b></li>`).join('')}</ul>` : '<p class="pag">Nenhuma ainda.</p>'}
+        ${f.ataques.length ? `<h3>Ataques</h3><ul>${f.ataques.map((a) => `<li><span>${esc(a.nome)}</span><b>${esc(a.testeTexto)} · ${esc(a.dano)}</b></li>`).join('')}</ul>` : ''}
+        ${f.magias.length ? `<h3>Magias</h3><ul>${f.magias.map((m) => `<li><span>${esc(m.nome)}</span><b>CD ${m.cd}</b></li>`).join('')}</ul>` : ''}
+      </div>
+      <div class="bloco-pend">${pend.length ? `<h3>Pendências (${pend.length})</h3><ul class="pend-lista">${pend.slice(0, 7).map((p) => `<li><button data-acao="ir" data-passo="${p.passo}">${esc(nomePasso(p.passo))}</button>: ${esc(p.texto)}</li>`).join('')}${pend.length > 7 ? `<li>e mais ${pend.length - 7}…</li>` : ''}</ul>` : `<p class="tudo-ok">${ic('check')}Nada pendente</p>`}</div>
+    </div>`;
+  }
+
+  function renderCorpo(irAoTopo) {
+    const ativo = document.activeElement;
+    const foco = ativo && elCorpo.contains(ativo) && ativo.dataset ? ativo.dataset.foco : null;
+    const sel = foco && typeof ativo.selectionStart === 'number' ? [ativo.selectionStart, ativo.selectionEnd] : null;
+    const rolagens = {};
+    elCorpo.querySelectorAll('[data-rolagem]').forEach((el) => { rolagens[el.dataset.rolagem] = el.scrollTop; });
+    const abertos = new Set([...elCorpo.querySelectorAll('details[data-id][open]')].map((x) => x.dataset.id));
+    elCorpo.innerHTML = (RENDER[passoAtual] || passoInicio)();
+    ui.entrar = false;
+    elCorpo.querySelectorAll('details[data-id]').forEach((x) => { if (abertos.has(x.dataset.id)) x.open = true; });
+    if (!irAoTopo) elCorpo.querySelectorAll('[data-rolagem]').forEach((el) => { if (rolagens[el.dataset.rolagem]) el.scrollTop = rolagens[el.dataset.rolagem]; });
+    if (foco) {
+      const el = [...elCorpo.querySelectorAll('[data-foco]')].find((x) => x.dataset.foco === foco);
+      if (el && !el.disabled) {
+        el.focus({ preventScroll: true });
+        if (sel && el.setSelectionRange) { try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* tipo sem seleção */ } }
+      }
+    }
+    if (irAoTopo) { window.scrollTo(0, 0); elCorpo.focus({ preventScroll: true }); }
+    document.title = (estado.descricao.personagem ? estado.descricao.personagem + ' · ' : '') + nomePasso(passoAtual) + ' · Ghanor Fichas';
+  }
+
+  function atualizar(mut, opcoes = {}) {
+    if (mut) mut(estado);
+    salvar();
+    ficha = R.calcular(estado);
+    renderNav();
+    renderPainel();
+    if (opcoes.corpo !== false) renderCorpo();
+  }
+  function irPara(id) {
+    if (!RENDER[id]) return;
+    passoAtual = id;
+    salvar();
+    renderNav();
+    centralizarPasso();
+    renderCorpo(true);
+  }
+
+  // ---------- avisos rápidos ----------
+  const elVoo = document.getElementById('voo');
+  let tVoo = null;
+  function voo(msg) {
+    elVoo.textContent = msg;
+    elVoo.hidden = false;
+    clearTimeout(tVoo);
+    tVoo = setTimeout(() => { elVoo.hidden = true; }, 3600);
+  }
+
+  // ---------- arquivos ----------
+  function baixar(blob, nome) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  const nomeArquivo = (ext) => 'ficha-' + (D.slug(estado.descricao.personagem || '') || 'ghanor') + '.' + ext;
+
+  // dados rolados
+  function rolarDados(qtd, faces) { return Array.from({ length: qtd }, () => 1 + Math.floor(Math.random() * faces)); }
+  function rolar4d6() {
+    const d = rolarDados(4, 6).sort((x, y) => y - x);
+    return { total: d[0] + d[1] + d[2], dados: d };
+  }
+
+  // ---------- ações ----------
+  const ACOES = {
+    ir: (el) => irPara(el.dataset.passo),
+    nova: () => {
+      if (!window.confirm('Apagar a ficha atual e começar do zero? Se quiser guardá-la, use Salvar antes.')) return;
+      const db = estado.fontes.db;
+      estado = R.estadoNovo();
+      estado.fontes.db = db;
+      ui.buscaOrigem = ''; ui.buscaPoder = {}; ui.trocando = {};
+      passoAtual = 'inicio';
+      atualizar(null);
+      voo('Ficha nova em branco.');
+    },
+    abrir: () => document.getElementById('arquivo').click(),
+    'salvar-json': () => {
+      baixar(new Blob([JSON.stringify({ app: 'ghanor-fichas', ...estado }, null, 2)], { type: 'application/json' }), nomeArquivo('json'));
+      voo('Arquivo salvo. Use “Abrir” para carregá-lo de novo.');
+    },
+    pdf: async () => {
+      ui.gerando = true;
+      renderCorpo();
+      try {
+        const { bytes, faltando } = await G.pdf.gerarPDF(ficha, estado, { anexo: ui.anexo });
+        baixar(new Blob([bytes], { type: 'application/pdf' }), nomeArquivo('pdf'));
+        if (faltando.length && window.console) console.warn('[ghanor-fichas] campos não encontrados no PDF:', faltando);
+        voo('PDF pronto. Os campos continuam editáveis em qualquer leitor de PDF.');
+      } catch (err) {
+        if (window.console) console.error(err);
+        voo('Não foi possível gerar o PDF: ' + (err && err.message ? err.message : err));
+      } finally {
+        ui.gerando = false;
+        renderCorpo();
+      }
+    },
+    metodo: (el) => atualizar((s) => {
+      s.atributos.metodo = el.dataset.v;
+      if (el.dataset.v === 'pontos') R.ATRS.forEach((k) => { s.atributos.base[k] = Math.max(-1, Math.min(4, Number(s.atributos.base[k]) || 0)); });
+    }),
+    'atr-mais': (el) => atualizar((s) => { s.atributos.base[el.dataset.atr] = Math.min(4, (Number(s.atributos.base[el.dataset.atr]) || 0) + 1); }),
+    'atr-menos': (el) => atualizar((s) => { s.atributos.base[el.dataset.atr] = Math.max(-1, (Number(s.atributos.base[el.dataset.atr]) || 0) - 1); }),
+    'rolar-tudo': () => atualizar((s) => {
+      const r = Array.from({ length: 6 }, rolar4d6);
+      s.atributos.rolagens = r.map((x) => x.total);
+      s.atributos.rolagensDados = r.map((x) => x.dados);
+      s.atributos.atribuicao = {};
+    }),
+    'rolar-menor': () => atualizar((s) => {
+      const rol = s.atributos.rolagens;
+      let i = 0;
+      rol.forEach((n, k) => { if (n < rol[i]) i = k; });
+      const r = rolar4d6();
+      rol[i] = r.total;
+      s.atributos.rolagensDados = s.atributos.rolagensDados || [];
+      s.atributos.rolagensDados[i] = r.dados;
+      voo(`Nova rolagem no lugar do menor valor: ${r.total}.`);
+    }),
+    raca: (el) => {
+      if (el.dataset.id === estado.raca) return;
+      ui.entrar = true;
+      atualizar((s) => { s.raca = el.dataset.id; limparEscolhas(['raca:', 'raca.', 'mutacao.', 'origem2:']); });
+    },
+    classe: (el) => {
+      if (el.dataset.id === estado.classe) return;
+      ui.entrar = true;
+      atualizar((s) => { s.classe = el.dataset.id; limparEscolhas(['classe:', 'tradicao:']); s.magias = []; });
+    },
+    origem: (el) => {
+      if (el.dataset.id === estado.origem) return;
+      ui.entrar = true;
+      atualizar((s) => {
+        s.origem = el.dataset.id;
+        limparEscolhas(['origem:']);
+        s.equipamento.origem = {};
+        if (s.escolhas['raca.longa-infancia:origem'] === el.dataset.id) { delete s.escolhas['raca.longa-infancia:origem']; limparEscolhas(['origem2:']); }
+      });
+    },
+    santo: (el) => atualizar((s) => {
+      s.escolhas['classe:santo'] = el.dataset.id;
+      const l = R.listaDeMagiasDaClasse(s, D.classesPorId[s.classe]);
+      const antes = s.magias.length;
+      s.magias = s.magias.filter((id) => l && l.ids.includes(id));
+      if (s.magias.length < antes) voo('Algumas magias saíram: não estão na lista deste santo.');
+    }),
+    tradicao: (el) => atualizar((s) => {
+      s.escolhas['classe:tradicao'] = el.dataset.id;
+      delete s.escolhas['tradicao:elemento'];
+      const l = R.listaDeMagiasDaClasse(s, D.classesPorId[s.classe]);
+      const antes = s.magias.length;
+      s.magias = s.magias.filter((id) => l && l.ids.includes(id));
+      if (s.magias.length < antes) voo('Algumas magias saíram: não estão na lista desta tradição.');
+    }),
+    escolha: (el) => atualizar((s) => {
+      const k = el.dataset.chave;
+      if (s.escolhas[k] === el.dataset.v) delete s.escolhas[k]; else s.escolhas[k] = el.dataset.v;
+    }),
+    lista: (el) => atualizar((s) => {
+      const k = el.dataset.chave;
+      const max = Number(el.dataset.max) || 99;
+      const v = el.dataset.v;
+      let arr = (s.escolhas[k] || []).slice();
+      if (arr.includes(v)) {
+        arr = arr.filter((x) => x !== v);
+        if (k === 'raca.mutacoes:mutacoes') limparEscolhas(['mutacao.' + v + ':']);
+      } else if (max === 1) arr = [v];
+      else if (arr.length < max) arr.push(v);
+      s.escolhas[k] = arr;
+    }),
+    pericia: (el) => atualizar((s) => {
+      const k = el.dataset.chave;
+      const sub = el.dataset.sub;
+      const max = Number(el.dataset.max) || 99;
+      const base = el.dataset.v;
+      const alvo = sub ? (s.escolhas[k] = s.escolhas[k] || {}) : null;
+      let arr = ((sub ? alvo[sub] : s.escolhas[k]) || []).slice();
+      const existente = arr.find((x) => x.split(':')[0] === base);
+      if (existente) arr = arr.filter((x) => x !== existente);
+      else if (arr.length < max) {
+        if (base === 'oficio') {
+          const usados = ficha.treinadas.filter((t) => t.startsWith('oficio:')).map((t) => t.split(':')[1]);
+          arr.push('oficio:' + (R.OFICIOS.find((o) => !usados.includes(o)) || 'artesão'));
+        } else arr.push(base);
+      }
+      if (sub) alvo[sub] = arr; else s.escolhas[k] = arr;
+    }),
+    limpar: (el) => atualizar((s) => { delete s.escolhas[el.dataset.chave]; }),
+    'escolha-magia-atr': (el) => atualizar((s) => {
+      const v = s.escolhas[el.dataset.chave] || {};
+      s.escolhas[el.dataset.chave] = { ...v, atr: el.dataset.v };
+    }),
+    'trocar-poder': (el) => {
+      if (el.dataset.fechar) delete ui.trocando[el.dataset.id]; else ui.trocando[el.dataset.id] = true;
+      renderCorpo();
+    },
+    'grupo-poder': (el) => { ui.grupoPoder[el.dataset.id] = el.dataset.v; renderCorpo(); },
+    poder: (el) => {
+      const k = el.dataset.chave;
+      const sub = el.dataset.sub;
+      delete ui.trocando[k + (sub ? '.' + sub : '')];
+      atualizar((s) => {
+        const novo = el.dataset.id ? { id: el.dataset.id } : null;
+        if (sub) { s.escolhas[k] = { ...(s.escolhas[k] || {}), [sub]: novo }; } else if (novo) s.escolhas[k] = novo; else delete s.escolhas[k];
+      });
+    },
+    armadura: (el) => atualizar((s) => { s.equipamento.armadura = el.dataset.id; }),
+    'rolar-dinheiro': (el) => {
+      const m = /^(\d+)d(\d+)$/.exec(el.dataset.expr);
+      const d = rolarDados(Number(m[1]), Number(m[2]));
+      const total = d.reduce((x, y) => x + y, 0);
+      atualizar((s) => { if (el.dataset.alvo === 'inicial') s.equipamento.dinheiroInicial = total; else s.equipamento.origem = { ...s.equipamento.origem, [el.dataset.i]: total }; });
+      voo(`${el.dataset.expr}: ${d.join(' + ')} = ${total} PP`);
+    },
+    'origem-alt': (el) => atualizar((s) => { s.equipamento.origem = { ...s.equipamento.origem, [el.dataset.i]: Number(el.dataset.v) }; }),
+    'loja-cat': (el) => { ui.loja.cat = el.dataset.v; renderCorpo(); },
+    comprar: (el) => {
+      atualizar((s) => {
+        const c = s.equipamento.compras = (s.equipamento.compras || []).slice();
+        const ja = c.find((x) => x.ref === el.dataset.ref);
+        if (ja) ja.qtd = (Number(ja.qtd) || 1) + 1; else c.push({ ref: el.dataset.ref, qtd: 1 });
+      });
+      voo(`${D.catalogo[el.dataset.ref].nome} na mochila.`);
+    },
+    'compra-qtd': (el) => atualizar((s) => {
+      const c = s.equipamento.compras;
+      const i = Number(el.dataset.i);
+      c[i].qtd = (Number(c[i].qtd) || 1) + Number(el.dataset.d);
+      if (c[i].qtd <= 0) c.splice(i, 1);
+      reindexarUso(s, 'compra.');
+    }),
+    'extra-add': () => {
+      const nome = document.getElementById('extra-nome').value.trim();
+      const esp = Number(String(document.getElementById('extra-esp').value).replace(',', '.')) || 0;
+      if (!nome) { document.getElementById('extra-nome').focus(); voo('Escreva o nome do item.'); return; }
+      atualizar((s) => { s.equipamento.extras = [...(s.equipamento.extras || []), { nome, espacos: esp }]; });
+    },
+    'extra-remover': (el) => atualizar((s) => { s.equipamento.extras = s.equipamento.extras.filter((_, i) => i !== Number(el.dataset.i)); }),
+    magia: (el) => atualizar((s) => {
+      const id = el.dataset.id;
+      if (s.magias.includes(id)) s.magias = s.magias.filter((x) => x !== id);
+      else s.magias = [...s.magias, id];
+    }),
+    'magias-limpar-fora': () => atualizar((s) => {
+      const l = R.listaDeMagiasDaClasse(s, D.classesPorId[s.classe]);
+      s.magias = s.magias.filter((id) => l && l.ids.includes(id));
+    }),
+    'sugerir-nome': () => atualizar((s) => { s.descricao.personagem = sugerirNome(); }),
+    'rolar-idade': () => {
+      const d = rolarDados(1, 6)[0];
+      atualizar((s) => { s.descricao.idade = String(d + 15); });
+      voo(`1d6+15: ${d} + 15 = ${d + 15} anos`);
+    },
+  };
+  // compras removidas mudam os índices; o "em uso" de uma compra segue o item
+  function reindexarUso(s) {
+    Object.keys(s.equipamento.emUso).forEach((k) => { if (k.startsWith('compra.')) delete s.equipamento.emUso[k]; });
+  }
+
+  const MUDAR = {
+    db: (el) => atualizar((s) => {
+      s.fontes.db = el.checked;
+      if (!el.checked) {
+        const r = D.racasPorId[s.raca];
+        if (r && r.fonte === 'DB') { s.raca = null; limparEscolhas(['raca:', 'raca.', 'mutacao.']); }
+        const santo = D.santosPorId[s.escolhas['classe:santo']];
+        if (santo && santo.fonte === 'DB') delete s.escolhas['classe:santo'];
+        const t = D.tradicoesPorId[s.escolhas['classe:tradicao']];
+        if (t && t.fonte === 'DB') delete s.escolhas['classe:tradicao'];
+        s.magias = s.magias.filter((id) => D.magias[id] && D.magias[id].fonte !== 'DB');
+        voo('Conteúdo da Dragão Brasil retirado da ficha.');
+      }
+    }),
+    'rolagem-manual': (el) => atualizar((s) => {
+      const a = s.atributos;
+      const rol = Array.from({ length: 6 }, (_, i) => (a.rolagens[i] == null ? null : a.rolagens[i]));
+      const v = el.value === '' ? null : Math.max(3, Math.min(18, Math.round(Number(el.value)) || 3));
+      rol[Number(el.dataset.i)] = v;
+      a.rolagens = rol;
+      a.rolagensDados = (a.rolagensDados || []).slice(0, 6);
+      a.rolagensDados[Number(el.dataset.i)] = null;
+    }),
+    atribuir: (el) => atualizar((s) => {
+      const at = s.atributos.atribuicao;
+      const k = el.dataset.atr;
+      if (el.value === '') { delete at[k]; return; }
+      const i = Number(el.value);
+      const outro = Object.keys(at).find((x) => x !== k && at[x] === i);
+      if (outro) { if (at[k] != null) at[outro] = at[k]; else delete at[outro]; }
+      at[k] = i;
+    }),
+    livre: (el) => atualizar((s) => { s.atributos.base[el.dataset.atr] = Math.round(Number(el.value)) || 0; }),
+    'escolha-texto': (el) => atualizar((s) => { const v = el.value.trim().toLowerCase(); if (v) s.escolhas[el.dataset.chave] = v; else delete s.escolhas[el.dataset.chave]; }),
+    'escolha-magia': (el) => atualizar((s) => { if (el.value) s.escolhas[el.dataset.chave] = { id: el.value, atr: el.dataset.atr }; else delete s.escolhas[el.dataset.chave]; }),
+    origem2: (el) => atualizar((s) => { limparEscolhas(['origem2:']); if (el.value) s.escolhas['raca.longa-infancia:origem'] = el.value; else delete s.escolhas['raca.longa-infancia:origem']; }),
+    'versatil-troca': (el) => atualizar((s) => {
+      const v = { pericias: [], ...(s.escolhas['raca.versatil:versatil'] || {}) };
+      v.troca = el.checked;
+      if (el.checked) v.pericias = v.pericias.slice(0, 1); else v.poder = null;
+      s.escolhas['raca.versatil:versatil'] = v;
+    }),
+    'oficio-esp': (el) => atualizar((s) => {
+      const nova = el.value.trim().toLowerCase();
+      if (!nova) return;
+      const troca = (arr) => (arr || []).map((x) => (x === el.dataset.antigo ? 'oficio:' + nova : x));
+      if (el.dataset.sub) s.escolhas[el.dataset.chave][el.dataset.sub] = troca(s.escolhas[el.dataset.chave][el.dataset.sub]);
+      else s.escolhas[el.dataset.chave] = troca(s.escolhas[el.dataset.chave]);
+    }),
+    'poder-param': (el) => atualizar((s) => {
+      const k = el.dataset.chave;
+      const sub = el.dataset.sub;
+      if (sub) s.escolhas[k][sub] = { ...s.escolhas[k][sub], param: el.value || undefined };
+      else s.escolhas[k] = { ...s.escolhas[k], param: el.value || undefined };
+    }),
+    'eq-campo': (el) => atualizar((s) => { s.equipamento[el.dataset.campo] = el.value || null; }),
+    'eq-numero': (el) => atualizar((s) => { s.equipamento[el.dataset.campo] = el.value === '' ? null : Math.max(0, Number(el.value) || 0); }),
+    'origem-item': (el) => atualizar((s) => {
+      const v = el.dataset.num ? (el.value === '' ? null : Math.max(0, Number(el.value) || 0)) : (el.value || null);
+      s.equipamento.origem = { ...s.equipamento.origem, [el.dataset.i]: v };
+    }),
+    'item-livre': (el) => atualizar((s) => {
+      const alvo = el.dataset.alvo;
+      const ler = () => (alvo === 'espolio' ? s.escolhas['classe:espolio'] : s.equipamento.origem[alvo.split('.')[1]]) || {};
+      const v = { ...ler() };
+      if (el.dataset.campo === 'espacos') v.espacos = el.value === '' ? null : Number(el.value);
+      else v[el.dataset.campo] = el.value || null;
+      if (alvo === 'espolio') s.escolhas['classe:espolio'] = v; else s.equipamento.origem = { ...s.equipamento.origem, [alvo.split('.')[1]]: v };
+    }),
+    'em-uso': (el) => atualizar((s) => { s.equipamento.emUso = { ...s.equipamento.emUso, [el.dataset.chave]: el.checked }; }),
+    anexo: (el) => { ui.anexo = el.checked; },
+  };
+  const DIGITAR = {
+    descricao: (el) => atualizar((s) => { s.descricao[el.dataset.campo] = el.value; }, { corpo: false }),
+    'busca-origem': (el) => { ui.buscaOrigem = el.value; renderCorpo(); },
+    'busca-poder': (el) => { ui.buscaPoder[el.dataset.id] = el.value; renderCorpo(); },
+    'busca-loja': (el) => { ui.loja.busca = el.value; renderCorpo(); },
+  };
+
+  document.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-acao]');
+    if (!el || el.disabled) return;
+    const fn = ACOES[el.dataset.acao];
+    if (fn) { ev.preventDefault(); fn(el, ev); }
+  });
+  document.addEventListener('change', (ev) => {
+    const el = ev.target;
+    if (el.dataset && el.dataset.mudar && MUDAR[el.dataset.mudar]) MUDAR[el.dataset.mudar](el, ev);
+  });
+  document.addEventListener('input', (ev) => {
+    const el = ev.target;
+    if (el.dataset && el.dataset.digitar && DIGITAR[el.dataset.digitar]) DIGITAR[el.dataset.digitar](el, ev);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.id === 'extra-nome') { ev.preventDefault(); ACOES['extra-add'](); }
+  });
+  document.getElementById('arquivo').addEventListener('change', (ev) => {
+    const arq = ev.target.files && ev.target.files[0];
+    if (!arq) return;
+    const leitor = new FileReader();
+    leitor.onload = () => {
+      try {
+        const s = JSON.parse(leitor.result);
+        if (!s || s.versao !== 1 || !s.atributos) throw new Error('não é uma ficha deste app');
+        delete s.app;
+        estado = normalizar(s);
+        passoAtual = 'resumo';
+        atualizar(null);
+        renderCorpo(true);
+        voo('Ficha carregada' + (estado.descricao.personagem ? ': ' + estado.descricao.personagem : '') + '.');
+      } catch (err) {
+        voo('Não deu para abrir esse arquivo: ' + err.message + '.');
+      }
+      ev.target.value = '';
+    };
+    leitor.readAsText(arq);
+  });
+
+  // ofícios sugeridos nos campos de texto
+  const dl = document.createElement('datalist');
+  dl.id = 'lista-oficios';
+  dl.innerHTML = R.OFICIOS.map((o) => `<option value="${esc(o)}">`).join('');
+  document.body.appendChild(dl);
+
+  if (D.problemas.length && window.console) console.warn('[ghanor-fichas] problemas nos dados:', D.problemas);
+  renderNav();
+  renderPainel();
+  renderCorpo();
+  centralizarPasso();
+})();

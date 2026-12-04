@@ -1,0 +1,31 @@
+// Gera um PDF de exemplo (clérigo anão) para conferir o preenchimento.
+// Uso: node ferramentas/testar-pdf.mjs [saida.pdf]
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+globalThis.PDFLib = require(path.join(RAIZ, 'js/vendor/pdf-lib.min.js'));
+for (const f of ['js/ficha-modelo.js', 'js/dados/gerado.js', 'js/dados/mecanica.js', 'js/dados/montar.js', 'js/regras.js', 'js/pdf.js']) require(path.join(RAIZ, f));
+const { regras: R, pdf: P } = globalThis.GHANOR;
+
+const e = R.estadoNovo();
+e.atributos.base = { for: 1, des: 0, con: 2, int: 1, sab: 3, car: 0 }; // 1+2+1+4 = 8 (+2 de sobra ficam em Car 2? não: testa pendência)
+e.atributos.base.car = 1; e.atributos.base.des = 1; // 10
+e.raca = 'anao'; e.classe = 'clerigo'; e.origem = 'acolito';
+e.escolhas['classe:santo'] = 'sao-theodric';
+e.escolhas['classe:pericias'] = ['cura', 'luta'];
+e.escolhas['int:pericias'] = ['oficio:armeiro'];
+e.magias = ['bencao', 'curar-ferimentos', 'escudo-da-fe'];
+e.equipamento = { ...e.equipamento, armaSimples: 'maca', armadura: 'brunea', dinheiroInicial: 13, compras: [{ ref: 'espada-longa', qtd: 1 }, { ref: 'tocha', qtd: 3 }] };
+e.descricao = { personagem: 'Beldur Martelo-Fundo', jogador: 'Teste', idade: '19', aparencia: 'Barba trançada com anéis de bronze; olhar de quem conta moedas e orações.', personalidade: 'Teimoso, leal, mas ri fácil de piadas ruins.', historico: 'Criado num mosteiro de São Theodric depois que a cidadela da família desabou.', objetivo: 'Reerguer a cidadela.' };
+const f = R.calcular(e);
+console.log('avisos:', f.avisos);
+console.log('pendências:', f.pendencias);
+const { bytes, faltando } = await P.gerarPDF(f, e);
+const saida = process.argv[2] || path.join(RAIZ, 'exemplo.pdf');
+fs.writeFileSync(saida, bytes);
+console.log('campos não encontrados:', faltando);
+console.log('salvo em', saida, Math.round(bytes.length / 1024), 'KB');

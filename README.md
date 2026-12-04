@@ -1,0 +1,76 @@
+# Ghanor Fichas
+
+Assistente de criação de personagens de **A Lenda de Ghanor RPG**, passo a passo, que preenche a **ficha oficial editável em PDF**.
+
+Ele segue os oito passos do livro básico (LB p. 14) e aplica sozinho o que raça, classe e origem concedem: atributos, PV, PM, perícias treinadas, proficiências, itens, magias concedidas e os bônus de cada habilidade. Você só faz as escolhas que as regras pedem.
+
+## Como usar
+
+Abra o `index.html` num navegador atual (testado no Edge). Não precisa instalar nada nem ter internet: tudo, incluindo o PDF da ficha e as fontes, está dentro da pasta.
+
+- O progresso fica salvo no próprio navegador.
+- **Salvar** (no topo) baixa a ficha num arquivo `.json`; **Abrir** carrega esse arquivo, em qualquer computador.
+- No último passo, **Baixar PDF editável** gera a ficha oficial preenchida. Os campos continuam editáveis em qualquer leitor de PDF. Se quiser, o PDF ganha páginas de anexo com o texto completo das habilidades, do santo ou da tradição, da origem, dos poderes, das magias e a lista de itens.
+
+## O que cobre
+
+- **Livro básico:** as 7 raças, as 11 classes (com os 5 santos e as 5 tradições arcanas), as 30 origens, as 27 perícias, os poderes gerais com conferência de pré-requisitos, o equipamento inicial, a loja e as magias de 1º círculo de cada lista.
+- **Dragão Brasil Especial Ghanor** (pode ser desligada no passo Início): raças cambionte e nefilim, tradição Primal, os santos Cyrilla, Lara, N e Ruff e as 7 magias novas.
+- Atributos por compra de pontos, por rolagem (4d6, descartando o menor, com a regra da soma mínima 6) ou por valores livres.
+
+## Limites desta versão
+
+- Só **1º nível**. Subir de nível, poderes de classe (a partir do 2º) e as distinções da Dragão Brasil (a partir do 5º) ficam para depois.
+- Alguns efeitos são situacionais e entram na ficha só como texto, sem conta: Fúria, Foco em Perícia, Especialista do ladino e afins.
+- As duas perícias do Amnésico são "à escolha do mestre": o app deixa marcar, mas o mestre decide.
+
+## Decisões sobre contradições do livro
+
+O próprio livro se contradiz em alguns pontos. O app escolhe uma leitura e avisa na ficha:
+
+| Ponto | O que o app faz |
+|---|---|
+| PM por nível de druida, ladino e mago: a Tabela 1-3 (p. 24) diz 5, 3 e 6; as páginas das classes dizem 3, 4 e 5 | Usa as páginas das classes |
+| Elfo mago: Magia Antiga troca Int por Sab nas magias arcanas | Soma Sab (e não Int) nos PM e na CD |
+| Membro de Gangue: a tabela fala em +1 de dano; o texto, em ação extra | Usa o texto da origem |
+| Magias cujo círculo na lista difere do cabeçalho da magia (por exemplo, Mensagem Secreta) | Usa o círculo do cabeçalho |
+| Âncora Dimensional não tem descrição no livro | Mostra um aviso no lugar do texto |
+
+## Para quem mexe no código
+
+Site estático, sem etapa de build e sem dependências externas. Os scripts são clássicos (não módulos) para funcionar abrindo o arquivo direto do disco.
+
+```
+index.html
+css/estilo.css           estilo da interface
+css/fontes.css           fontes embutidas (gerado)
+js/app.js                o assistente: passos, painel e exportação
+js/regras.js             motor de regras: recebe as escolhas e devolve a ficha calculada
+js/pdf.js                preenche a ficha oficial e desenha o anexo (pdf-lib)
+js/dados/gerado.js       texto dos livros convertido (gerado; não editar à mão)
+js/dados/mecanica.js     mecânica escrita à mão: efeitos, escolhas e itens de cada raça, classe, origem…
+js/dados/montar.js       junta texto e mecânica e confere as referências
+js/ficha-modelo.js       a ficha oficial em base64 (gerado)
+js/vendor/pdf-lib.min.js pdf-lib 1.17.1
+assets/                  PDF original da ficha e as fontes
+ferramentas/             geradores e testes (Node 18+)
+```
+
+Comandos (na pasta do projeto):
+
+```sh
+node ferramentas/testar.mjs                 # testes do motor de regras
+node ferramentas/testar-pdf.mjs saida.pdf   # gera um PDF de exemplo
+node ferramentas/gerar-dados.mjs <pasta>    # refaz js/dados/gerado.js a partir dos livros em Markdown
+node ferramentas/embutir-ficha.mjs          # refaz js/ficha-modelo.js a partir de assets/
+node ferramentas/embutir-fontes.mjs         # refaz css/fontes.css a partir de assets/fontes/
+```
+
+`gerar-dados.mjs` lê os livros convertidos para Markdown (pasta `references` com `livro-basico/` e `suplementos/`), que não fazem parte deste repositório.
+
+## Créditos
+
+- *A Lenda de Ghanor RPG* e *Dragão Brasil Especial Ghanor* © Jambô Editora e Nerdcast. Os textos de regras reproduzidos aqui pertencem aos autores; este é um projeto de fã, sem fins comerciais.
+- Ficha editável: Diemis Kist para o Movimento RPG.
+- [pdf-lib](https://github.com/Hopding/pdf-lib), licença MIT (`js/vendor/pdf-lib-LICENSE.md`).
+- Fontes Cinzel e Alegreya Sans, SIL Open Font License 1.1 (`assets/fontes/`).
