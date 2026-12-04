@@ -313,5 +313,161 @@ caso('Multiclasse com duas classes que lançam magias', () => {
   igual('Poder Mágico: +1 PM por nível de mago, não de personagem', f.pmDet.find((x) => x.de === pm.nome).v, 3);
 });
 
+// ---------- itens que o personagem já tem ----------
+const guerreiro = () => {
+  const e = R.estadoNovo();
+  e.atributos.base = { for: 2, des: 2, con: 1, int: 0, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'soldado';
+  e.escolhas['raca:atributos'] = ['for', 'con', 'sab'];
+  e.equipamento = { ...e.equipamento, armaSimples: 'adaga', armaMarcial: 'espada-longa', armadura: null, dinheiroInicial: 10 };
+  return e;
+};
+
+caso('Itens mágicos mudam os atributos e não acumulam entre si (LB p. 277)', () => {
+  const e = guerreiro();
+  e.equipamento.possuidos = [{ magico: 'cinto-do-gigante' }, { magico: 'manoplas-do-ogro' }, { magico: 'anel-da-protecao' }, { magico: 'colar-guardiao' }];
+  let f = R.calcular(e);
+  igual('Força 3 + Cinto do Gigante 2 (Manoplas do Ogro +1 não soma)', f.atributos.for, 5);
+  igual('detalhe da Força cita o cinto', f.atrDetalhe.for.map((x) => x.de).includes('Cinto do Gigante'), true);
+  igual('carga sobe com a Força', f.limiteCarga, 20);
+  igual('Defesa: Colar Guardião +5, o anel +2 não soma', f.defesa.detalhes, [{ de: 'Colar Guardião', v: 5 }]);
+  const man = f.equipamento.itens.find((i) => i.magico && i.magico.id === 'manoplas-do-ogro');
+  igual('relatório das manoplas explica', /não soma com Cinto do Gigante/.test(man.relatorio.ignorados[0]), true);
+  igual('dano corpo a corpo usa a Força nova', f.ataques.find((a) => a.nome === 'Espada longa').dano, '1d8+5');
+  e.equipamento.possuidos.push({ magico: 'botas-velozes' });
+  f = R.calcular(e);
+  igual('quinto item vestido não dá benefício', f.deslocamento, 9);
+  igual('aviso de itens vestidos', f.avisos.some((a) => /5 itens vestidos/.test(a)), true);
+  e.equipamento.possuidos[1].emUso = false;
+  f = R.calcular(e);
+  igual('tirando as manoplas, as botas valem', f.deslocamento, 12);
+  e.equipamento.possuidos = [{ magico: 'amuleto-da-robustez' }, { magico: 'anel-do-sustento' }];
+  f = R.calcular(e);
+  // soldado: 20 + Con (2 + 2); Anel do Sustento +10
+  igual('Constituição do amuleto entra nos PV, e o anel soma 10', f.pv, 24 + 10);
+});
+
+caso('Vestuário, ferramentas e melhorias Aprimorado/Magistral (LB p. 114–116 e 122)', () => {
+  const e = guerreiro();
+  e.classe = 'ladino';
+  e.equipamento.possuidos = [{ ref: 'luva-de-pelica', melhorias: ['aprimorado'] }, { ref: 'farrapos-de-ermitao' }];
+  e.equipamento.compras = [{ ref: 'luva-de-pelica', qtd: 1 }];
+  let f = R.calcular(e);
+  igual('luva aprimorada: +2 em Ladinagem; a comprada (+1) não soma', f.pericia('ladinagem').detalhes, [{ de: 'Luva de pelica (aprimorado)', v: 2 }]);
+  igual('farrapos: –2 em Diplomacia', f.pericia('diplomacia').outros, -2);
+  igual('farrapos: +2 em Adestramento', f.pericia('adestramento').outros, 2);
+  igual('vestidos contados', f.vestidos, 3);
+  e.equipamento.possuidos[0].melhorias = ['aprimorado', 'magistral', 'banhado-a-ouro'];
+  f = R.calcular(e);
+  igual('magistral: +3 no total', f.pericia('ladinagem').outros, 3);
+  igual('banhado a ouro +2 soma com os –2 dos farrapos', f.pericia('diplomacia').outros, 0);
+  e.equipamento.possuidos.push({ ref: 'casaco-longo' });
+  f = R.calcular(e);
+  igual('casaco longo: penalidade de armadura –2', f.pericia('acrobacia').outros, -2);
+  e.equipamento.compras = [];
+  e.equipamento.possuidos = [{ ref: 'maleta-de-medicamentos', melhorias: ['aprimorado'] }, { ref: 'ferramentas-de-ladrao', melhorias: ['aprimorado'] }, { ref: 'colecao-de-livros', param: 'misticismo', melhorias: ['aprimorado'] }];
+  f = R.calcular(e);
+  igual('maleta aprimorada: +1 em Cura', f.pericia('cura').outros, 1);
+  igual('ferramentas de ladrão: o bônus vira nota (só para abrir fechaduras)', [f.pericia('ladinagem').outros, f.equipamento.itens.find((i) => i.ref === 'ferramentas-de-ladrao').notas[0]], [0, '+1 em Ladinagem para abrir fechaduras e sabotar']);
+  igual('coleção de livros de Misticismo aprimorada: +2', f.pericia('misticismo').outros, 2);
+  const traje = R.melhoriasDoItem({ ref: 'traje-de-viajante', melhorias: [] });
+  igual('traje sem perícia não aceita Aprimorado', traje.find((m) => m.id === 'aprimorado').motivo, 'o item não dá bônus em perícia');
+});
+
+caso('Armas superiores, Arcanium e armas mágicas (LB p. 122–125 e 282)', () => {
+  const e = guerreiro();
+  e.equipamento.possuidos = [{ ref: 'espada-longa', melhorias: ['certeira', 'pungente', 'cruel', 'precisa'] }];
+  let f = R.calcular(e);
+  const comum = f.ataques.find((a) => a.nome === 'Espada longa');
+  const sup = f.ataques.find((a) => a.nome === 'Espada longa (certeira, pungente, cruel, precisa)');
+  igual('pungente: +2 no ataque (não +3)', sup.teste - comum.teste, 2);
+  igual('cruel: +1 no dano', sup.dano, '1d8+4');
+  igual('precisa: margem 18', sup.critico, '18');
+  igual('preço com 4 melhorias (exemplo do livro: 18.015 PP)', f.equipamento.itens.find((i) => i.possuido).valor, 18015);
+  igual('preço com 1 melhoria (315 PP)', R.valorSuperior(D.catalogo['espada-longa'], 1, false, 0), 315);
+  const ops = R.melhoriasDoItem({ ref: 'espada-longa', melhorias: ['precisa'] });
+  igual('maciça não combina com precisa', ops.find((m) => m.id === 'macica').motivo, 'não combina com Precisa');
+  igual('pungente exige certeira', ops.find((m) => m.id === 'pungente').motivo, 'exige Certeira');
+  igual('mira telescópica só em arma de disparo', ops.find((m) => m.id === 'mira-telescopica').motivo, 'só arma de disparo');
+  igual('desmarcar Certeira tira Pungente', R.dependentesDe('certeira', ['certeira', 'pungente', 'cruel']), ['certeira', 'pungente']);
+  e.equipamento.possuidos = [{ ref: 'espada-longa', melhorias: ['certeira'], arcanium: { magia: null } }, { magico: 'corta-almas' }, { ref: 'arco-longo', melhorias: ['mira-telescopica', 'macica'] }];
+  f = R.calcular(e);
+  const arc = f.ataques.find((a) => /Arcanium/.test(a.nome));
+  igual('Arcanium: +2 no ataque e no dano, somando com Certeira', [arc.teste - comum.teste, arc.dano], [3, '1d8+5']);
+  const corta = f.ataques.find((a) => a.nome === 'Corta Almas');
+  igual('Corta Almas: +6 no ataque e no dano', [corta.teste - comum.teste, corta.dano], [6, '1d8+9']);
+  const arco = f.ataques.find((a) => /^Arco longo/.test(a.nome));
+  igual('mira telescópica e maciça no arco longo', [arco.alcance, arco.critico], ['Longo', 'x4']);
+  e.equipamento.possuidos = [{ magico: 'marreta-da-tempestade' }, { magico: 'cimitarra-defensora' }];
+  f = R.calcular(e);
+  igual('dano elétrico extra da marreta', f.ataques.find((a) => a.nome === 'Marreta da Tempestade').notas.includes('+1d8 de eletricidade'), true);
+  igual('cimitarra defensora empunhada: +2 na Defesa', f.defesa.outros, 2);
+  e.equipamento.possuidos[1].emUso = false;
+  igual('guardada, não dá Defesa', R.calcular(e).defesa.outros, 0);
+});
+
+caso('Armaduras superiores e mágicas (LB p. 122–124 e 278–287)', () => {
+  const e = guerreiro();
+  e.classe = 'cavaleiro';
+  e.equipamento.possuidos = [{ ref: 'meia-armadura', melhorias: ['reforcada', 'ajustada'] }];
+  let f = R.calcular(e);
+  const meia = f.equipamento.itens.find((i) => i.possuido);
+  igual('reforçada + ajustada: Defesa 9, penalidade –4', [meia.dados.defesa, meia.dados.penalidade], [9, -4]);
+  igual('armadura pesada não soma Des', f.defesa.atributo, null);
+  e.equipamento.possuidos = [{ ref: 'meia-armadura', melhorias: ['delicada', 'selada'] }];
+  f = R.calcular(e);
+  igual('delicada: 1 de Des na Defesa', [f.defesa.atributo, f.defesa.valorAtributo], ['des', 1]);
+  igual('selada: +1 nas resistências', f.pericia('fortitude').detalhes.some((x) => x.v === 1 && /Meia armadura/.test(x.de)), true);
+  igual('delicada não combina com reforçada', R.melhoriasDoItem({ ref: 'meia-armadura', melhorias: ['delicada'] }).find((m) => m.id === 'reforcada').motivo, 'não combina com Delicada');
+  igual('selada só em armadura pesada', R.melhoriasDoItem({ ref: 'couro-batido', melhorias: [] }).find((m) => m.id === 'selada').motivo, 'só armadura pesada');
+  e.equipamento.possuidos = [{ magico: 'cota-de-malha-elfica' }];
+  f = R.calcular(e);
+  igual('cota élfica: leve, Defesa 8, sem penalidade', [f.defesa.atributo, f.defesa.armadura, f.defesa.penalidade], ['des', 8, -1]);
+  e.equipamento.possuidos = [{ magico: 'roupa-de-bobo' }];
+  e.atributos.base.car = 2;
+  f = R.calcular(e);
+  igual('Roupa de Bobo: Carisma na Defesa e +5 em Acrobacia', [f.defesa.detalhes.find((x) => /Roupa de Bobo/.test(x.de)).v, f.pericia('acrobacia').outros], [2, 4]);
+  e.equipamento.possuidos = [{ ref: 'meia-armadura', mortifice: 'humanoide' }, { magico: 'virtude-inquebravel' }];
+  f = R.calcular(e);
+  igual('Virtude Inquebrável: RD 10 para cavaleiro; a mortalha (RD 5) não soma', f.rd, 10);
+});
+
+caso('Esotéricos e itens de conjurador (LB p. 116–117 e 286)', () => {
+  const e = R.estadoNovo();
+  e.atributos.base = { for: 0, des: 1, con: 1, int: 3, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'mago';
+  e.escolhas['raca:atributos'] = ['des', 'con', 'sab'];
+  e.escolhas['classe:tradicao'] = 'erudita';
+  let f = R.calcular(e);
+  const cd0 = f.conjuracoes[0].cd;
+  e.equipamento.possuidos = [{ ref: 'varinha-arcana', melhorias: ['poderoso'] }, { ref: 'orbe-cristalina' }, { ref: 'carrilhao-consagrado' }];
+  f = R.calcular(e);
+  igual('só o melhor esotérico vale: varinha poderosa, +2 na CD', [f.conjuracoes[0].cd - cd0, f.conjuracoes[0].limitePM, f.conjuracoes[0].esoterico.nome], [2, 1, 'Varinha arcana (poderoso)']);
+  e.equipamento.possuidos = [{ ref: 'cajado-arcano', melhorias: ['canalizador'] }];
+  f = R.calcular(e);
+  igual('cajado canalizador: +1 na CD e +2 no limite', [f.conjuracoes[0].cd - cd0, f.conjuracoes[0].limitePM], [1, 3]);
+  const pm0 = R.calcular({ ...e, equipamento: { ...e.equipamento, possuidos: [] } }).pm;
+  e.equipamento.possuidos = [{ ref: 'chapeu-de-mago' }, { ref: 'colar-de-cristal' }];
+  igual('chapéu de mago e colar de cristal: +1 PM (não acumulam)', R.calcular(e).pm - pm0, 1);
+  e.nivel = 9;
+  e.equipamento.possuidos = [{ magico: 'robe-do-arquimago' }];
+  f = R.calcular(e);
+  igual('Robe do Arquimago no 9º nível (exemplo do livro): +8 Defesa, +4 resistências', [f.defesa.outros, f.pericia('vontade').detalhes.find((x) => x.de === 'Robe do Arquimago').v], [8, 4]);
+});
+
+caso('Itens já possuídos: valor e desconto no dinheiro', () => {
+  const e = guerreiro();
+  e.nivel = 5;
+  e.equipamento.possuidos = [{ ref: 'espada-longa', melhorias: ['certeira'], pagar: true }];
+  let f = R.calcular(e);
+  igual('desconta 315 PP dos 2.000 do 5º nível', f.equipamento.dinheiro, 2000 - 315);
+  e.equipamento.possuidos = [{ ref: 'varinha-arcana', arcanium: { magia: 'banimento' } }, { magico: 'cinto-do-gigante', pagar: true }];
+  f = R.calcular(e);
+  const vara = f.equipamento.itens.find((i) => i.ref === 'varinha-arcana');
+  igual('Arcanium com magia de 3º círculo: +60.000 PP', vara.valor, 100 + 300 * 0 + 60000);
+  igual('item mágico nunca sai do dinheiro (não tem preço fixo)', f.equipamento.dinheiro, 2000);
+  igual('faixa de valor do item médio', f.equipamento.itens.find((i) => i.magico).valorTexto, 'item médio: 10.000 a 30.000 PP');
+});
+
 console.log(`\n${total - falhas}/${total} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

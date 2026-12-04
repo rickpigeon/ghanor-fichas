@@ -22,6 +22,31 @@
   // ---- equipamento ----
   const armas = ger.armas.map((a) => ({ ...a, propriedades: mec.armas[a.id] || [], arco: mec.arcos.includes(a.id) }));
   const catalogo = porId([...armas, ...ger.armaduras, ...ger.itens]);
+  // categoria para as melhorias (LB p. 122): arma, armadura, escudo, esotérico, ferramenta ou vestuário
+  const GRUPO_CAT = { Esotéricos: 'esoterico', Ferramentas: 'ferramenta', 'Vestuário': 'vestuario' };
+  Object.values(catalogo).forEach((c) => {
+    c.catMelhoria = c.categoria === 'arma' || c.categoria === 'armadura' || c.categoria === 'escudo' ? c.categoria : GRUPO_CAT[c.grupo] || null;
+    if (c.id === 'manopla') c.catMelhoria = 'arma'; // conta como arma para receber melhorias (LB p. 116)
+  });
+  Object.keys(mec.efeitosItens).forEach((k) => { if (!catalogo[k]) problemas.push('efeito de item sem item: ' + k); });
+
+  // itens especiais: melhorias (texto do livro + mecânica) e itens mágicos
+  const melhorias = (ger.melhorias || []).map((t) => {
+    const m = mec.melhorias[t.id];
+    if (!m) problemas.push('melhoria sem mecânica: ' + t.id);
+    return { ...t, ...(m || { cat: [] }) };
+  });
+  Object.keys(mec.melhorias).forEach((k) => { if (!melhorias.find((x) => x.id === k)) problemas.push('mecânica de melhoria sem texto: ' + k); });
+  const itensMagicos = (ger.itensMagicos || []).map((t) => {
+    const m = mec.itensMagicos[t.id];
+    if (!m) problemas.push('item mágico sem mecânica: ' + t.id);
+    const x = { ...t, ...(m || {}) };
+    if (x.base && !catalogo[x.base]) problemas.push(`item mágico ${t.id}: base desconhecida "${x.base}"`);
+    (x.melhorias || []).forEach((id) => { if (!mec.melhorias[id]) problemas.push(`item mágico ${t.id}: melhoria desconhecida "${id}"`); });
+    if (!x.tipo) problemas.push('item mágico sem tipo: ' + t.id);
+    return x;
+  });
+  Object.keys(mec.itensMagicos).forEach((k) => { if (!itensMagicos.find((x) => x.id === k)) problemas.push('mecânica de item mágico sem texto: ' + k); });
 
   // ---- raças ----
   const ORDEM_RACAS = ['humano', 'anao', 'elfo', 'gigante', 'hobgoblin', 'meio-elfo', 'aberrante', 'cambionte', 'nefilim'];
@@ -112,6 +137,9 @@
     santos, santosPorId: porId(santos), tradicoes, tradicoesPorId: porId(tradicoes),
     poderes, poderesPorId: porId(poderes),
     kitInicial: mec.kitInicial, armadurasIniciais: mec.armadurasIniciais, dinheiroPorNivel: mec.dinheiroPorNivel, terrenos: mec.terrenos,
+    efeitosItens: mec.efeitosItens, itensMagicos, itensMagicosPorId: porId(itensMagicos), melhorias, melhoriasPorId: porId(melhorias),
+    faixaMagico: mec.faixaMagico, precoMelhorias: mec.precoMelhorias, precoMortifice: mec.precoMortifice, precoArcanium: mec.precoArcanium,
+    textoArcanium: ger.arcanium, textoSuperiores: ger.superiores,
     problemas, slug, semAcento,
   };
   if (problemas.length && raiz.console) console.warn('[ghanor-fichas] problemas nos dados:\n' + problemas.join('\n'));

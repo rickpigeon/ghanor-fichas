@@ -337,8 +337,34 @@
       });
     }
     secao('Equipamento');
-    ficha.equipamento.itens.forEach((i) => texto(`• ${i.nome}${i.qtd > 1 ? ' x' + i.qtd : ''} — ${dec(i.espacos || 0)} esp. (${i.origem})`, { tamanho: 8, depois: 1 }));
-    texto(`Dinheiro: ${dec(ficha.equipamento.dinheiro)} PP · Carga ${dec(ficha.carga)}/${ficha.limiteCarga}`, { fonte: helvB, tamanho: 8, depois: 4 });
+    ficha.equipamento.itens.forEach((i) => {
+      texto(`• ${i.nome}${i.qtd > 1 ? ' x' + i.qtd : ''} — ${dec(i.espacos || 0)} esp. (${i.origem}${i.valorTexto && i.possuido ? ', ' + i.valorTexto : ''})`, { tamanho: 8, depois: 1 });
+      if (!i.usavel) return;
+      const sub = (t) => texto(t, { fonte: helvI, tamanho: 7.5, cor: cinza, recuo: 8, depois: 1 });
+      if (!i.emUso) { if (i.relatorio && i.relatorio.aplicados.length) sub('guardado: não conta na ficha enquanto não estiver em uso'); return; }
+      if (i.foraDoLimite) sub(`passa do limite de ${ficha.limiteVestidos} itens vestidos: sem benefício (LB p. 97)`);
+      if (i.relatorio && i.relatorio.aplicados.length) sub('na ficha: ' + i.relatorio.aplicados.join('; '));
+      if (i.relatorio && i.relatorio.ignorados.length) sub(i.relatorio.ignorados.join('; '));
+      if (i.categoria === 'arma' && i.mods && (i.mods.ataque || i.mods.dano)) sub(`no ataque: ${[i.mods.ataque ? `${i.mods.ataque > 0 ? '+' : ''}${i.mods.ataque} no teste` : '', i.mods.dano ? `${i.mods.dano > 0 ? '+' : ''}${i.mods.dano} no dano` : ''].filter(Boolean).join(', ')}`);
+      const notas = [...(i.notas || []), ...((i.mods && i.mods.notas) || [])];
+      if (notas.length) sub('também: ' + notas.join('; '));
+    });
+    texto(`Dinheiro: ${dec(ficha.equipamento.dinheiro)} PP · Carga ${dec(ficha.carga)}/${ficha.limiteCarga} · Itens vestidos ${ficha.vestidos}/${ficha.limiteVestidos}`, { fonte: helvB, tamanho: 8, depois: 4 });
+    // itens mágicos e superiores: o texto do livro, porque os poderes ativados não viram número na ficha
+    const especiais = ficha.equipamento.itens.filter((i) => i.possuido && (i.magico || (i.melhorias || []).length || i.mortifice || i.arcanium));
+    if (especiais.length) {
+      secao('Itens mágicos e superiores');
+      especiais.forEach((i) => {
+        const partes = [];
+        if (i.magico) partes.push(i.magico.texto);
+        (i.melhorias || []).map((id) => d.melhoriasPorId[id]).filter(Boolean).forEach((m) => partes.push(`${m.nome}. ${m.texto}`));
+        const morte = i.mortifice ? d.melhoriasPorId[{ arma: 'ceifadora', armadura: 'mortalha', esoterico: 'necromagico' }[i.catMelhoria]] : null;
+        if (morte) partes.push(`${morte.nome} (${i.mortifice}): ${(morte.criaturas[i.mortifice] || {}).resumo || ''}. ${morte.texto}`);
+        if (i.arcanium) partes.push(`Arcanium.${i.arcanium.magia && d.magias[i.arcanium.magia] ? ` Magia contida: ${d.magias[i.arcanium.magia].nome}.` : ''} ${(d.textoArcanium && d.textoArcanium.texto.split('\n\n')[1]) || ''}`);
+        const extra = i.magico ? `Item mágico · LB p. ${i.magico.pagina}` : `Item superior · LB p. 122${i.valorTexto ? ' · ' + i.valorTexto : ''}`;
+        item(i.nome, partes.join('\n'), extra);
+      });
+    }
     if (ficha.avisos.length) {
       secao('Observações');
       ficha.avisos.forEach((a) => texto('• ' + a, { tamanho: 8, depois: 1 }));

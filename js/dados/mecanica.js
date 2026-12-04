@@ -539,5 +539,263 @@
   const kitInicial = ['bolsa-de-lona', 'saco-de-dormir', 'traje-de-viajante'];
   const armadurasIniciais = ['armadura-de-couro', 'couro-batido', 'gibao-de-peles'];
 
-  G.mecanica = { racas, classes, santos, tradicoes, origens, poderes, poderesParametro, poderesClasse, poderesClasseParametro, dinheiroPorNivel, terrenos: TERRENOS, armas, arcos, kitInicial, armadurasIniciais };
+  // ---------- itens com efeito na ficha ----------
+  /*
+   * Efeitos de itens usam os mesmos tipos acima, mais:
+   *   pv v                +v PV                   penArmadura v   soma v na penalidade de armadura
+   *   defesaSomaAtr a     soma o atributo a na Defesa (Roupa de Bobo)
+   *   danoExtraCorpo txt  dano extra nos ataques corpo a corpo
+   *   periciaCirculo p    soma o círculo máximo de magia na perícia p (Alaúde Místico)
+   *   robeArquimago       Defesa 5 + círculo arcano máximo e metade disso nas resistências (Robe do Arquimago)
+   * Condições: classe (só com nível nessa classe), semClasse, semProf (some com a proficiência).
+   * uso: 'vestido' (conta no limite de itens vestidos, LB p. 97), 'empunhado', 'outro' (nem um nem outro)
+   *      ou 'sem' (sem benefício mecânico: não conta no limite).
+   * eso: bônus de esotérico nas magias { cd, limite, tipo: 'arcana' | 'divina', classe }; uma magia só recebe
+   *      os benefícios de um esotérico por vez (LB p. 116), então o app usa o melhor para cada classe.
+   * ferramenta: perícia que a ferramenta modifica (as melhorias Aprimorado e Magistral somam nela);
+   *      parcial: o uso em que vale (o bônus vira nota em vez de entrar no total).
+   * notas: o que o item faz e o app não soma (efeito situacional).
+   */
+  const per = (p, v) => ({ t: 'pericia', p, v });
+  const efeitosItens = {
+    // vestuário (LB p. 115–116)
+    'andrajos-de-aldeao': { uso: 'vestido', notas: ['+2 em Investigação para interrogar; –2 em perícias de Carisma contra quem se importa com classe social'] },
+    bandana: { uso: 'vestido', pericia: 'intimidacao', efeitos: [per('intimidacao', 1)] },
+    'botas-de-camurca': { uso: 'vestido', pericia: 'acrobacia', efeitos: [per('acrobacia', 1)] },
+    'botas-reforcadas': { uso: 'vestido', notas: ['+1,5m de deslocamento quando terreno difícil o reduz'] },
+    'camisa-bufante': { uso: 'vestido', pericia: 'atuacao', efeitos: [per('atuacao', 1)] },
+    'capa-esvoacante': { uso: 'vestido', pericia: 'enganacao', efeitos: [per('enganacao', 1)] },
+    'capa-pesada': { uso: 'vestido', pericia: 'fortitude', efeitos: [per('fortitude', 1)] },
+    'casaco-longo': { uso: 'vestido', efeitos: [{ t: 'penArmadura', v: -2 }], notas: ['+5 em Fortitude contra frio'] },
+    'chapeu-de-mago': { uso: 'vestido', efeitos: [{ t: 'pm', v: 1, classe: 'mago' }], notas: ['o +1 PM só vale com pelo menos 1 nível de mago'] },
+    'colar-de-cristal': { uso: 'vestido', efeitos: [{ t: 'pm', v: 1 }], notas: ['funciona depois de um dia de uso'] },
+    'elmo-leve': { uso: 'vestido', notas: ['fortificação leve (25%)'] },
+    'elmo-pesado': { uso: 'vestido', notas: ['fortificação média (50%)'] },
+    'enfeite-de-elmo': { uso: 'vestido', notas: ['resistência a medo +2'] },
+    'farrapos-de-ermitao': { uso: 'vestido', pericia: 'adestramento', efeitos: [per('diplomacia', -2), per('adestramento', 2)], notas: ['–2 em Investigação para interrogar'] },
+    'gorro-de-ervas': { uso: 'vestido', pericia: 'vontade', efeitos: [per('vontade', 1)] },
+    'luva-de-pelica': { uso: 'vestido', pericia: 'ladinagem', efeitos: [per('ladinagem', 1)] },
+    manopla: { uso: 'vestido', notas: ['ataques desarmados causam dano letal'] },
+    'manto-camuflado': { uso: 'vestido', notas: ['+2 em Furtividade no terreno do manto'] },
+    'manto-eclesiastico': { uso: 'vestido', pericia: 'religiao', efeitos: [per('religiao', 1)] },
+    'robe-de-mago': { uso: 'vestido', pericia: 'misticismo', efeitos: [per('misticismo', 1)] },
+    rondel: { uso: 'vestido', efeitos: [{ t: 'defesa', v: 1 }, { t: 'ataque', v: -2, semProf: 'pesada' }] },
+    'sapatos-de-camurca': { uso: 'vestido', pericia: 'acrobacia', efeitos: [per('acrobacia', 1)] },
+    tabardo: { uso: 'vestido', pericia: 'diplomacia', efeitos: [per('diplomacia', 1)] },
+    'traje-da-corte': { uso: 'vestido', notas: ['sem ele, –5 em perícias de Carisma em bailes e palácios'] },
+    'traje-de-viajante': { uso: 'sem' },
+    'veste-de-seda': { uso: 'vestido', pericia: 'reflexos', efeitos: [per('reflexos', 1)] },
+    // equipamento de aventura (LB p. 110)
+    mochila: { uso: 'vestido', efeitos: [{ t: 'carga', v: 2 }] },
+    // ferramentas (LB p. 114–115)
+    'maleta-de-medicamentos': { uso: 'empunhado', ferramenta: 'cura' },
+    'instrumentos-de-oficio': { uso: 'empunhado', ferramenta: 'oficio' },
+    'colecao-de-livros': { uso: 'outro', ferramenta: 'param', parametro: { rotulo: 'Assunto', opcoes: ['conhecimento', 'guerra', 'misticismo', 'nobreza', 'religiao'] }, efeitos: [per('param', 1)] },
+    'ferramentas-de-ladrao': { uso: 'empunhado', ferramenta: 'ladinagem', parcial: 'para abrir fechaduras e sabotar' },
+    'estojo-de-disfarces': { uso: 'outro', ferramenta: 'enganacao', parcial: 'para disfarce' },
+    'equipamento-de-viagem': { uso: 'outro', ferramenta: 'sobrevivencia', parcial: 'para acampar' },
+    'balanca-de-mercador': { uso: 'outro', ferramenta: 'diplomacia', parcial: 'para barganhar', notas: ['+2 em Diplomacia para barganhar'] },
+    luneta: { uso: 'empunhado', ferramenta: 'percepcao', parcial: 'para observar em alcance longo', notas: ['+5 em Percepção para observar em alcance longo ou além'] },
+    'instrumento-musical': { uso: 'empunhado', ferramenta: 'atuacao', parcial: 'com o instrumento', instrumento: true },
+    'alaude-elfico': { uso: 'empunhado', ferramenta: 'atuacao', parcial: 'com o instrumento', instrumento: true },
+    'lira-graciosa': { uso: 'empunhado', ferramenta: 'atuacao', parcial: 'com o instrumento', instrumento: true, notas: ['+2 em Atuação na Balada Fascinante e no Manipular'] },
+    'pandeiro-das-planicies': { uso: 'empunhado', ferramenta: 'atuacao', parcial: 'com o instrumento', instrumento: true },
+    'tambor-das-profundezas': { uso: 'empunhado', ferramenta: 'atuacao', parcial: 'com o instrumento', instrumento: true },
+    'flauta-mistica': { uso: 'empunhado', ferramenta: 'atuacao', parcial: 'com o instrumento', instrumento: true, eso: [{ cd: 1, classe: 'bardo' }] },
+    // esotéricos (LB p. 116–117): só os bônus numéricos; o resto fica no texto do item
+    'varinha-arcana': { uso: 'empunhado', eso: [{ cd: 1, tipo: 'arcana' }] },
+    'cajado-arcano': { uso: 'empunhado', eso: [{ cd: 1, limite: 1, tipo: 'arcana' }], notas: ['empunhado com as duas mãos; serve como bordão'] },
+    'orbe-cristalina': { uso: 'empunhado', eso: [{ limite: 1, tipo: 'arcana' }] },
+    'carrilhao-consagrado': { uso: 'empunhado', eso: [{ cd: 1, tipo: 'divina' }] },
+    'tomo-hermetico': { uso: 'empunhado', notas: ['+2 na CD das magias arcanas de uma escola'] },
+  };
+
+  // Itens mágicos (LB p. 278–287). base: o item mundano que ele é; arma/armadura: o que soma nele;
+  // melhorias: as que o próprio texto dá (ex.: Corta Almas é uma espada longa pungente atroz).
+  const A = (base, ataque, dano, mais) => ({ base, arma: { ataque, dano, ...(mais || {}) } });
+  const atr = (a, v) => ({ efeitos: [{ t: 'atr', a, v }], notas: ['funciona depois de um dia de uso'] });
+  const itensMagicos = {
+    'adaga-da-cooperacao': { base: 'adaga', notas: ['flanqueando: bônus de flanquear +4 e +4 no dano'] },
+    'alaude-mistico': { uso: 'empunhado', efeitos: [{ t: 'periciaCirculo', p: 'atuacao' }], notas: ['soma o círculo máximo também na CD das habilidades de bardo'] },
+    'aljava-venenosa': {},
+    'amuleto-da-robustez': atr('con', 2),
+    'amuleto-da-segunda-chance': { efeitos: [{ t: 'resist', v: 2 }], notas: ['ressuscita com 1 PV uma vez'] },
+    'anel-da-protecao': { efeitos: [{ t: 'defesa', v: 2 }] },
+    'anel-de-invisibilidade': {},
+    'anel-de-muitos': {},
+    'anel-do-sustento': { efeitos: [{ t: 'pv', v: 10 }], notas: ['funciona depois de uma semana de uso'] },
+    'arco-vingativo': { base: 'arco-longo', notas: ['contra o alvo nomeado: +5 no ataque e no dano, dano dois passos maior; –5 contra outros'] },
+    'armadura-do-heroi': { base: 'armadura-completa', armadura: { defesa: 4 } },
+    'armadura-do-matador-de-magos': { base: 'meia-armadura', melhorias: ['reforcada'], notas: ['resistência a magia +5'] },
+    'armadura-de-insultos': { base: 'meia-armadura', melhorias: ['cravejado-de-gemas'], armadura: { defesa: 2 } },
+    'armadura-do-bandoleiro': { base: 'couro-batido', melhorias: ['reforcada'], armadura: { defesa: 2 }, notas: ['investida sem penalidade na Defesa e com um dado de dano extra'] },
+    'azagaia-dos-relampagos': { base: 'azagaia' },
+    'baralho-marcado': { uso: 'outro', efeitos: [per('enganacao', 5)] },
+    'barco-de-brinquedo': { uso: 'outro' },
+    'berrante-da-coragem': { uso: 'empunhado' },
+    'besta-explosiva': { base: 'besta-pesada' },
+    'besta-perseguidora': A('besta-leve', 4, 4),
+    'bola-de-cristal': { uso: 'outro' },
+    'botas-velozes': { efeitos: [{ t: 'desloc', v: 3 }] },
+    'braceletes-da-vibora': { efeitos: [per('iniciativa', 2)], notas: ['+4 no dano contra alvos desprevenidos'] },
+    'brincos-da-sagacidade': atr('int', 1),
+    'cabana-viva': { uso: 'outro' },
+    'caldeirao-da-fartura': { uso: 'outro', espacos: 5 },
+    'caneca-da-partilha': { uso: 'outro' },
+    'carapaca-demoniaca': { base: 'armadura-completa', armadura: { defesa: 4 }, efeitos: [{ t: 'danoExtraCorpo', texto: '1d8 de trevas' }] },
+    'cetro-ardente': { uso: 'empunhado' },
+    'chave-mestra': { ...A('adaga', 2, 2, { margem: 2 }), efeitos: [per('ladinagem', 5)], notas: ['serve como ferramentas de ladrão'] },
+    'chicote-do-feitor': A('chicote', 2, 2, { danoBase: '2d8', tipo: 'Trevas' }),
+    'cimitarra-defensora': { ...A('cimitarra', 2, 2), efeitos: [{ t: 'defesa', v: 2 }] },
+    'cimitarra-silvestre': A('cimitarra', 2, 2, { notas: ['+1d6 ao ar livre; +2d6 sob a copa de árvores'] }),
+    'cinto-do-gigante': atr('for', 2),
+    'colar-guardiao': { efeitos: [{ t: 'defesa', v: 5 }] },
+    'colhedora-de-pecados': A('gadanho', 4, 4, { notas: ['+6 contra alvos com condição mental ou de medo'] }),
+    'corda-da-escalada': { uso: 'outro' },
+    'coroa-majestosa': atr('car', 2),
+    'corta-almas': { base: 'espada-longa', melhorias: ['certeira', 'pungente', 'cruel', 'atroz'], arma: { ataque: 4, dano: 4 } },
+    'cota-de-malha-elfica': { base: 'cota-de-malha', armadura: { defesa: 2, penalidade: 0, peso: 'leve' } },
+    'cota-vigilante': { base: 'cota-de-talas', armadura: { defesa: 2 }, efeitos: [per('iniciativa', 2), per('percepcao', 2)] },
+    'couro-de-tubarao': { base: 'armadura-de-couro', armadura: { defesa: 2 }, efeitos: [{ t: 'danoCorpo', v: 2 }], notas: ['+5 em Atletismo para nadar'] },
+    'escudo-do-eclipse': { base: 'escudo-pesado', armadura: { defesa: 4 }, efeitos: [{ t: 'danoExtraCorpo', texto: '1d8 de trevas' }], notas: ['redução de trevas 10; Escuridão por 1 PM'] },
+    'escudo-dos-reflexos': { base: 'escudo-leve', armadura: { defesa: 4 }, efeitos: [{ t: 'resist', v: 4 }] },
+    'escudo-esmagador': { base: 'escudo-pesado', melhorias: ['reforcada'], notas: ['ataques com o escudo: +2 no ataque e no dano, dano dois passos maior'] },
+    'escudo-invisivel': { base: 'escudo-pesado', armadura: { penalidade: 0 }, espacos: 1, notas: ['anel: deixa a mão livre'] },
+    'espada-do-arrojado': { ...A('espada-larga', 4, 4), efeitos: [per('iniciativa', 4)] },
+    'espada-vampirica': A('montante', 2, 2),
+    'estandarte-vitorioso': { uso: 'empunhado' },
+    'estatueta-animista': { uso: 'outro' },
+    'estola-da-serenidade': atr('sab', 2),
+    'estrela-polar': A('maca-estrela', 2, 2, { extra: '1d8 de frio' }),
+    'ferraduras-da-velocidade': { uso: 'outro' },
+    'flauta-fantasma': { tipo: 'acessorio', uso: 'empunhado', efeitos: [per('atuacao', 2)] },
+    'florete-trapaceiro': { base: 'florete', melhorias: ['certeira', 'pungente'], notas: ['+5 em Enganação para fintar; +1d6 contra desprevenidos'] },
+    'folha-seca': { armaduraPropria: { categoria: 'armadura', peso: 'leve', defesa: 6, penalidade: 0, espacos: 2 } },
+    'garrafa-da-fumaca-eterna': { uso: 'outro' },
+    'gema-da-luminosidade': { uso: 'empunhado' },
+    'gemeas-de-aco': { ...A('espada-curta', 4, 4, { notas: ['as duas acertam o mesmo alvo: +2d10'] }), efeitos: [{ t: 'defesa', v: 4 }], espacos: 2 },
+    'lamina-disciplinada': A('espada-larga', 2, 2),
+    'lamina-sagrada': A('espada-longa', 4, 4, { notas: ['+2d8 contra demônios e mortos-vivos'] }),
+    'lanca-celeste': A('lanca-montada', 2, 2),
+    'lanterna-da-revelacao': { uso: 'empunhado' },
+    'luneta-da-inversao': { uso: 'empunhado' },
+    'luvas-da-delicadeza': atr('des', 1),
+    'luvas-da-libertacao': {},
+    'luvas-do-definhamento': { notas: ['+5 na CD das magias de necromancia'] },
+    'machado-manticora': A('machado-de-batalha', 2, 2),
+    'manoplas-do-ogro': atr('for', 1),
+    'manto-da-aranha': { notas: ['resistência a veneno +5; imune a teias'] },
+    'manto-da-resistencia': { efeitos: [{ t: 'resist', v: 2 }] },
+    'manto-das-estrelas': { efeitos: [{ t: 'resist', v: 2 }] },
+    'manto-do-fascinio': atr('car', 1),
+    'manto-do-morcego': { efeitos: [per('furtividade', 5)] },
+    'manto-elfico': { efeitos: [per('furtividade', 5)], notas: ['o +5 em Furtividade pede o capuz cobrindo o rosto'] },
+    'marreta-da-tempestade': A('marreta-de-guerra', 4, 4, { extra: '1d8 de eletricidade' }),
+    'martelo-fiel': A('martelo-de-batalha', 4, 4),
+    'mascara-abissal': { efeitos: [per('intimidacao', 5)], notas: ['arma natural de chifres (1d6, x2, perfuração); conta como demônio'] },
+    'mochila-de-carga': { efeitos: [{ t: 'carga', v: 10 }], espacos: 0 },
+    'montanha-irma': { base: 'armadura-completa', armadura: { defesa: 4 }, notas: ['RD 10 pisando em pedra ou rocha'] },
+    'muralha-portatil': { base: 'escudo-torre', armadura: { defesa: 2 } },
+    nevasca: A('machado-de-guerra', 4, 4, { extra: '2d6 de frio' }),
+    'penas-de-aguia': { base: 'couro-batido', armadura: { defesa: 4 } },
+    'pele-de-lobo': { base: 'gibao-de-peles', melhorias: ['ajustada'], armadura: { defesa: 2 } },
+    'pingente-da-saude': { notas: ['imunidade a doenças e venenos (depois de um dia de uso)'] },
+    'pingente-da-sensatez': atr('sab', 1),
+    'pintura-de-guerra-elfica': { uso: 'outro' },
+    'placa-reluzente': { base: 'armadura-completa', melhorias: ['ajustada'], armadura: { defesa: 4 } },
+    'pulseira-da-celeridade': atr('des', 2),
+    raio: A('espada-curta', 2, 2, { notas: ['com Trovão na outra mão: +4 e +2d6 de eletricidade'] }),
+    'rapieira-do-desespero': { base: 'rapieira', notas: ['ferido: +2 no ataque e no dano; com metade dos PV: margem e multiplicador +2'] },
+    'robe-do-arquimago': { efeitos: [{ t: 'robeArquimago' }] },
+    'roupa-de-bobo': { base: 'armadura-de-couro', efeitos: [{ t: 'defesaSomaAtr', a: 'car' }, per('acrobacia', 5)] },
+    'sabre-silvestre': { ...A('sabre-elfico', 2, 2), efeitos: [{ t: 'defesa', v: 2 }], notas: ['Ataque Extra só com esta arma'] },
+    'segunda-pele': { base: 'couro-batido', armadura: { defesa: 4 }, notas: ['+2 na CD dos seus efeitos de medo'] },
+    'sela-encantada': { uso: 'outro', notas: ['montado: +2 nos testes de resistência e +5 em Cavalgar'] },
+    siroco: A('cimitarra', 2, 2, { extra: '2d6 de fogo' }),
+    'sorte-ensacada': { uso: 'outro' },
+    'tabardo-abencoado': { efeitos: [{ t: 'defesa', v: 2 }], notas: ['PM temporários iguais ao Carisma no início de cada combate'] },
+    'tapete-voador': { uso: 'outro' },
+    'tiara-da-destruicao': {},
+    'tiara-da-sapiencia': atr('int', 2),
+    'tiara-da-telepatia': {},
+    'tomo-dos-antigos': { uso: 'outro' },
+    'torque-do-vigor': { tipo: 'acessorio', poder: 'P', ...atr('con', 1) },
+    'traje-do-sono-tranquilo': { base: 'armadura-acolchoada', armadura: { defesa: 8 } },
+    'tridente-acido': A('tridente', 2, 2, { extra: '2d4 de ácido' }),
+    trovao: A('espada-curta', 2, 2, { notas: ['com Raio na outra mão: +4 e +2d6 de impacto'] }),
+    'tunica-do-diplomata': { efeitos: [per('diplomacia', 5)] },
+    'varinha-eterna': { uso: 'outro', efeitos: [{ t: 'pm', v: 20 }], notas: ['funciona depois de um dia de uso'] },
+    'vassoura-voadora': { uso: 'outro' },
+    'virtude-inquebravel': { efeitos: [{ t: 'rd', v: 5, semClasse: 'cavaleiro' }, { t: 'rd', v: 10, classe: 'cavaleiro' }] },
+  };
+  // Itens mágicos: valor por categoria (LB p. 277)
+  const faixaMagico = { P: { nome: 'menor', de: 3000, ate: 10000 }, M: { nome: 'médio', de: 10000, ate: 30000 }, G: { nome: 'maior', de: 30000, ate: null } };
+
+  // Melhorias (Tabela 3-8, LB p. 122–124). cat: em que itens entram; req: exige outra; excl: não combina;
+  // reqQualquer: exige outra melhoria qualquer; soPesada: só armadura pesada; soDisparo: só arma de disparo (não funda);
+  // soPericia: só item que modifica uma perícia. arma/armadura/eso/efeitos: o que somam.
+  const TODAS = ['arma', 'armadura', 'escudo', 'esoterico', 'ferramenta', 'vestuario'];
+  const melhorias = {
+    certeira: { cat: ['arma'], resumo: '+1 nos testes de ataque', arma: { ataque: 1 } },
+    pungente: { cat: ['arma'], req: 'certeira', resumo: '+2 nos testes de ataque (no lugar do +1)', arma: { ataque: 1 } },
+    cruel: { cat: ['arma'], resumo: '+1 nas rolagens de dano', arma: { dano: 1 } },
+    atroz: { cat: ['arma'], req: 'cruel', resumo: '+2 nas rolagens de dano (no lugar do +1)', arma: { dano: 1 } },
+    equilibrada: { cat: ['arma'], resumo: '+2 em testes de manobra', nota: '+2 em manobras' },
+    'harmonizada-arma': { cat: ['arma'], reqQualquer: true, resumo: '–1 PM numa habilidade de ataque', nota: '–1 PM numa habilidade de ataque' },
+    'injecao-alquimica': { cat: ['arma'], resumo: 'libera um preparado ao acertar (2 doses)', nota: 'injeção alquímica (2 doses)' },
+    macica: { cat: ['arma'], excl: 'precisa', resumo: '+1 no multiplicador de crítico', arma: { mult: 1 } },
+    'mira-telescopica': { cat: ['arma'], soDisparo: true, resumo: 'alcance uma categoria maior', arma: { alcance: 1 } },
+    precisa: { cat: ['arma'], excl: 'macica', resumo: '+1 na margem de ameaça', arma: { margem: 1 } },
+    ajustada: { cat: ['armadura', 'escudo'], resumo: '–1 na penalidade de armadura', armadura: { pen: 1 } },
+    'sob-medida': { cat: ['armadura', 'escudo'], req: 'ajustada', resumo: '–2 na penalidade (no lugar do –1)', armadura: { pen: 1 } },
+    delicada: { cat: ['armadura'], soPesada: true, excl: 'reforcada', resumo: 'soma 1 de Des na Defesa', armadura: { delicada: true } },
+    'espinhosa-armadura': { cat: ['armadura'], resumo: 'causa dano igual à Força ao agarrar', nota: 'espinhos: dano igual à Força ao agarrar' },
+    'espinhoso-escudo': { cat: ['escudo'], resumo: 'dano do escudo um passo maior', nota: 'dano do escudo um passo maior' },
+    polida: { cat: ['armadura', 'escudo'], resumo: '+5 na Defesa na 1ª rodada, com luz', nota: '+5 na Defesa na 1ª rodada, em ambiente iluminado' },
+    reforcada: { cat: ['armadura', 'escudo'], excl: 'delicada', resumo: '+1 na Defesa e na penalidade', armadura: { defesa: 1, pen: -1 } },
+    runica: { cat: ['armadura', 'escudo'], reqQualquer: true, resumo: 'resistência a magia +2', nota: 'resistência a magia +2' },
+    selada: { cat: ['armadura'], soPesada: true, resumo: '+1 nos testes de resistência', efeitos: [{ t: 'resist', v: 1 }] },
+    ampliador: { cat: ['esoterico'], resumo: '+1 PM: área +3m', nota: 'Ampliador: +1 PM para área +3m' },
+    armazenador: { cat: ['esoterico'], resumo: 'guarda até 5 PM', nota: 'Armazenador: guarda até 5 PM' },
+    canalizador: { cat: ['esoterico'], resumo: '+1 no limite de PM das magias', eso: { limite: 1 } },
+    energetico: { cat: ['esoterico'], resumo: '+1d6 no dano das magias', nota: 'magias de dano: +1d6' },
+    extensor: { cat: ['esoterico'], resumo: '+2 PM: alcance maior', nota: 'Extensor: +2 PM para alcance uma categoria maior' },
+    'harmonizado-esoterico': { cat: ['esoterico'], resumo: '–1 PM numa magia escolhida', nota: '–1 PM numa magia escolhida' },
+    poderoso: { cat: ['esoterico'], resumo: '+1 na CD das magias', eso: { cd: 1 } },
+    sentinela: { cat: ['esoterico'], resumo: '+5 na Defesa e –2 PM', efeitos: [{ t: 'defesa', v: 5 }, { t: 'pm', v: -2 }] },
+    aprimorado: { cat: ['ferramenta', 'vestuario'], soPericia: true, resumo: '+1 na perícia do item', pericia: 1 },
+    magistral: { cat: ['ferramenta', 'vestuario'], req: 'aprimorado', resumo: '+2 na perícia do item (no lugar do +1)', pericia: 1 },
+    'banhado-a-ouro': { cat: TODAS, resumo: '+2 em Diplomacia', efeitos: [per('diplomacia', 2)] },
+    'cravejado-de-gemas': { cat: TODAS, resumo: '+2 em Enganação', efeitos: [per('enganacao', 2)] },
+    discreto: { cat: TODAS, resumo: '–1 espaço (mínimo 1); +5 para ocultar', espacos: -1, nota: '+5 em Ladinagem para ocultá-lo' },
+    macabro: { cat: TODAS, resumo: '+2 em Intimidação, –2 em Diplomacia', efeitos: [per('intimidacao', 2), per('diplomacia', -2)] },
+    // melhorias de mortífice (LB p. 124–125): o efeito depende da criatura usada
+    ceifadora: { cat: ['arma'], mortifice: true, criaturas: {
+      animal: { resumo: '+1 na margem de ameaça e no multiplicador', arma: { margem: 1, mult: 1 } },
+      humanoide: { resumo: 'deixa o alvo sangrando (cumulativo)', nota: 'deixa o alvo sangrando (cumulativo)' },
+      monstro: { resumo: '+1d8 de dano', arma: { extra: '1d8' } },
+      'morto-vivo': { resumo: 'crítico drena 1d10 PV', nota: 'crítico: drena 1d10 PV como PV temporários' },
+    } },
+    mortalha: { cat: ['armadura'], mortifice: true, criaturas: {
+      animal: { resumo: 'redução de eletricidade, frio e perfuração 10', nota: 'redução de eletricidade, frio e perfuração 10' },
+      humanoide: { resumo: 'RD 5', efeitos: [{ t: 'rd', v: 5 }] },
+      monstro: { resumo: 'redução de ácido, corte e fogo 10', nota: 'redução de ácido, corte e fogo 10' },
+      'morto-vivo': { resumo: 'resistência a magia +5', nota: 'resistência a magia +5' },
+    } },
+    necromagico: { cat: ['esoterico'], mortifice: true, criaturas: {
+      animal: { resumo: '+1 de dano por dado nas magias', nota: 'magias: +1 de dano por dado' },
+      humanoide: { resumo: '–1 PM no custo das magias', nota: 'magias custam –1 PM' },
+      monstro: { resumo: '+2 PM: +2 na CD', nota: 'magias: +2 PM para +2 na CD' },
+      'morto-vivo': { resumo: '+2 PM: ignora RD e resistências', nota: 'magias: +2 PM para ignorar RD, resistências e imunidades' },
+    } },
+  };
+  // Preço (Tabela 3-7, LB p. 122; mortífice e Arcanium, p. 124–125)
+  const precoMelhorias = [0, 300, 3000, 9000, 18000];
+  const precoMortifice = 9000;
+  const precoArcanium = (circulo) => (circulo <= 2 ? 30000 : circulo <= 4 ? 60000 : 90000);
+
+  G.mecanica = {
+    racas, classes, santos, tradicoes, origens, poderes, poderesParametro, poderesClasse, poderesClasseParametro, dinheiroPorNivel, terrenos: TERRENOS, armas, arcos, kitInicial, armadurasIniciais,
+    efeitosItens, itensMagicos, faixaMagico, melhorias, precoMelhorias, precoMortifice, precoArcanium,
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

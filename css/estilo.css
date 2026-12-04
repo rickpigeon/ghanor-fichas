@@ -514,6 +514,35 @@ details.progressao[open] > summary { margin-bottom: 8px; }
 .circulo-tit { font: 700 14px/1.2 var(--fonte); color: var(--tinta-2); margin: 10px 0 4px; }
 .folha .tag-nivel { font-size: 11.5px; }
 
+/* ---------- itens que o personagem já tem ---------- */
+.slot.poss { scroll-margin-top: 84px; }
+.slot.poss > .slot-cab { justify-content: space-between; align-items: center; gap: 6px 14px; }
+.poss-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.poss-acoes .check { font-size: 15px; }
+.pag.poss-meta { white-space: normal; margin: 2px 0 12px; }
+.poss-linha { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 6px; font-size: 15.5px; line-height: 1.4; color: var(--tinta-2); max-width: 80ch; }
+.poss-linha svg { flex: none; width: 16px; height: 16px; margin-top: 3px; color: var(--tinta-3); }
+.poss-linha.ok { color: var(--tinta); }
+.poss-linha.ok svg, .poss-linha.ok b { color: var(--verde); }
+.poss-linha.alerta { padding: 6px 10px; border-radius: var(--r); background: var(--sangue-fundo); color: #6b1f14; }
+.poss-linha.alerta svg { color: var(--sangue); }
+.slot.poss .campo { margin: 14px 0 0; }
+.slot.poss .linha-campos { gap: 0 14px; }
+.slot.poss > .check { margin-top: 12px; font-size: 15px; }
+.radio-cartas.melhorias { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 6px; }
+.melhorias .radio-carta { padding: 7px 10px; }
+.melhorias .radio-carta b { font-size: 15px; }
+.melhorias .radio-carta span { display: block; font-size: 13.5px; line-height: 1.3; margin-top: 1px; }
+.melhorias .radio-carta[disabled] span { font-style: italic; }
+details.poss-regra { margin-top: 12px; }
+details.poss-regra > summary { cursor: pointer; color: var(--ouro-escuro); font-size: 14.5px; width: max-content; max-width: 100%; }
+details.poss-regra > summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+details.poss-regra .texto-regra { margin-top: 6px; font-size: 15.5px; max-width: 78ch; }
+details.poss-regra .texto-regra p { margin-bottom: 6px; }
+.itens-efeito { margin: 8px 0 0; padding-left: 18px; font-size: 15px; }
+.itens-efeito li { margin-bottom: 3px; }
+.atr-de { display: block; white-space: normal; font-size: 12.5px; line-height: 1.25; max-width: 18ch; margin-top: 1px; }
+
 /* ---------- telas menores ---------- */
 @media (max-width: 1240px) {
   .app { grid-template-columns: 212px minmax(0, 1fr); grid-template-areas: 'nav painel' 'nav main'; }
@@ -572,6 +601,8 @@ details.progressao[open] > summary { margin-bottom: 8px; }
   .rolagens-manuais { grid-template-columns: repeat(3, 1fr); }
   .it details > summary, .it .texto-regra { padding-left: 14px; }
   .atributos-tabela th:nth-child(3), .atributos-tabela td:nth-child(3) { display: none; }
+  .atr-de { display: none; }
+  .radio-cartas.melhorias { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }

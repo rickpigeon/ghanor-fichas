@@ -42,3 +42,28 @@ if (campoClasse !== 'Clérigo 3 / Soldado 2' || pm.faltando.length) { console.lo
 const saidaM = saida.replace(/\.pdf$/, '-multiclasse.pdf');
 fs.writeFileSync(saidaM, pm.bytes);
 console.log('salvo em', saidaM);
+
+// itens que o personagem já tem: cinto do gigante (For +2), carrilhão (CD +1) e espada superior
+e.equipamento.possuidos = [
+  { magico: 'cinto-do-gigante' },
+  { ref: 'carrilhao-consagrado', melhorias: [] },
+  { ref: 'espada-longa', melhorias: ['certeira', 'cruel'] },
+];
+const fi = R.calcular(e);
+const pi = await P.gerarPDF(fi, e);
+const di = await globalThis.PDFLib.PDFDocument.load(pi.bytes);
+const forca = di.getForm().getTextField('Força').getText();
+const cdAntes = fm.magias[0].cd, cdDepois = fi.magias[0].cd;
+const eqTxt = Array.from({ length: 7 }, (_, k) => di.getForm().getTextField('EQUIPAMENTO ' + (k + 1)).getText() || '').join(' ');
+const ataque = fi.ataques.find((a) => /certeira/.test(a.nome));
+console.log('itens possuídos: Força', JSON.stringify(forca), `(antes ${fm.atributos.for}) · CD ${cdAntes} → ${cdDepois} · ataque`, ataque && ataque.testeTexto, ataque && ataque.dano, '· páginas', di.getPageCount(), '· faltando:', pi.faltando);
+const erros = [];
+if (fi.atributos.for !== fm.atributos.for + 2) erros.push('Força não subiu 2');
+if (cdDepois !== cdAntes + 1) erros.push('CD não subiu 1');
+if (!/certeira, cruel/.test(eqTxt)) erros.push('equipamento sem as melhorias no nome');
+if (!ataque) erros.push('ataque da espada superior sumiu');
+if (pi.faltando.length) erros.push('campos faltando');
+if (erros.length) { console.log('FALHOU:', erros.join('; ')); process.exit(1); }
+const saidaI = saida.replace(/\.pdf$/, '-itens.pdf');
+fs.writeFileSync(saidaI, pi.bytes);
+console.log('salvo em', saidaI);

@@ -77,7 +77,7 @@
       raca: null, classe: null, origem: null,
       classeNoNivel: {},
       escolhas: {},
-      equipamento: { armaSimples: null, armaMarcial: null, armadura: null, dinheiroInicial: null, origem: {}, compras: [], emUso: {}, extras: [] },
+      equipamento: { armaSimples: null, armaMarcial: null, armadura: null, dinheiroInicial: null, origem: {}, compras: [], emUso: {}, extras: [], possuidos: [] },
       magias: [],
       magiasDe: {},
       descricao: { personagem: '', jogador: '', idade: '', aparencia: '', personalidade: '', historico: '', objetivo: '' },
@@ -327,15 +327,265 @@
       gasto += (it.dados.preco || 0) * (Number(c.qtd) || 1);
     });
     (eq.extras || []).forEach((x, i) => { if (x.nome) add({ nome: x.nome, espacosUn: Number(x.espacos) || 0, categoria: 'item', chave: 'extra.' + i, origem: 'Anotado à mão' }); });
+    // itens que o personagem já tinha (mágicos, superiores, de Arcanium); só saem do dinheiro se marcados
+    (eq.possuidos || []).forEach((p, i) => {
+      const it = montarPossuido(p, i);
+      if (!it) return;
+      add(it);
+      if (it.pagar && it.valor) gasto += it.valor;
+    });
 
     itens.forEach((it) => {
       it.espacos = (it.espacosUn || 0) * it.qtd;
-      const usavel = it.categoria === 'armadura' || it.categoria === 'escudo' || /^elmo-/.test(it.ref || '');
+      // itens do catálogo com efeito (vestuário, esotéricos, ferramentas, mochila): LB p. 110–117
+      if (!it.possuido) {
+        const mec = (it.ref && d.efeitosItens[it.ref]) || null;
+        it.uso = mec ? mec.uso || 'outro' : it.categoria === 'armadura' || it.categoria === 'escudo' ? 'armadura' : null;
+        it.efeitosItem = mec ? (mec.efeitos || []).filter((e) => e.p !== 'param') : [];
+        it.eso = mec && mec.eso ? mec.eso : null;
+        it.notas = mec ? mec.notas || [] : [];
+      }
+      const temEfeito = (it.efeitosItem || []).length || it.eso || (it.notas || []).length;
+      const usavel = it.categoria === 'armadura' || it.categoria === 'escudo' || /^elmo-/.test(it.ref || '') || (it.uso && it.uso !== 'sem' && !!temEfeito);
       it.usavel = usavel;
-      if (usavel) it.emUso = eq.emUso[it.chave] !== undefined ? !!eq.emUso[it.chave] : true;
+      if (usavel) it.emUso = it.possuido ? it.emUsoSalvo !== false : eq.emUso[it.chave] !== undefined ? !!eq.emUso[it.chave] : true;
     });
     return { itens, dinheiro: Math.round((dinheiro - gasto) * 10) / 10, gasto, dinheiroBruto: dinheiro, partesDinheiro };
   }
+
+  // ---------- itens especiais (LB p. 122–125) e mágicos (p. 277–287) ----------
+  const MORTIFICE = { arma: 'ceifadora', armadura: 'mortalha', esoterico: 'necromagico' };
+  const CRIATURAS = { animal: 'animal', humanoide: 'humanoide', monstro: 'monstro', 'morto-vivo': 'morto-vivo' };
+  const ALCANCES = ['Curto', 'Médio', 'Longo'];
+  /** Categoria de melhorias de um item do catálogo; instrumentos musicais aceitam as de esotérico também (LB p. 114). */
+  function categoriasMelhoria(base) {
+    if (!base || !base.catMelhoria) return [];
+    const mec = D().efeitosItens[base.id] || {};
+    return mec.instrumento ? [base.catMelhoria, 'esoterico'] : [base.catMelhoria];
+  }
+  /** Perícia que Aprimorado e Magistral melhoram num item (a que ele já modifica), ou null. */
+  function periciaDoItem(base, param) {
+    const mec = (base && D().efeitosItens[base.id]) || {};
+    if (mec.ferramenta) return mec.ferramenta === 'param' ? param || null : mec.ferramenta;
+    return mec.pericia || null;
+  }
+  /**
+   * Melhorias que cabem num item (Tabela 3-8, LB p. 123): para cada uma, se pode marcar e por quê não.
+   * Até 4 melhorias, a de mortífice incluída (LB p. 124).
+   */
+  function melhoriasDoItem(p) {
+    const d = D();
+    const base = d.catalogo[p.ref];
+    const cats = categoriasMelhoria(base);
+    const marcadas = (p.melhorias || []).filter((id) => d.melhoriasPorId[id]);
+    const total = marcadas.length + (p.mortifice ? 1 : 0);
+    const disparo = base && base.categoria === 'arma' && base.proposito === 'distancia' && !(base.propriedades || []).some((x) => x === 'arremesso' || x === 'arremessavel') && base.id !== 'funda';
+    return d.melhorias.filter((m) => !m.mortifice && m.cat.some((c) => cats.includes(c))).map((m) => {
+      const on = marcadas.includes(m.id);
+      let motivo = null;
+      if (!on) {
+        if (total >= 4) motivo = 'já tem 4 melhorias';
+        else if (m.req && !marcadas.includes(m.req)) motivo = 'exige ' + d.melhoriasPorId[m.req].nome;
+        else if (m.excl && marcadas.includes(m.excl)) motivo = 'não combina com ' + d.melhoriasPorId[m.excl].nome;
+        else if (m.reqQualquer && !marcadas.length) motivo = 'exige outra melhoria';
+        else if (m.soPesada && base.peso !== 'pesada') motivo = 'só armadura pesada';
+        else if (m.soDisparo && !disparo) motivo = 'só arma de disparo';
+        else if (m.soPericia && !periciaDoItem(base, p.param)) motivo = 'o item não dá bônus em perícia';
+      }
+      return { id: m.id, nome: m.nome, resumo: m.resumo, on, motivo, melhoria: m };
+    });
+  }
+  /** Melhorias que dependem desta (ao desmarcar Certeira, sai Pungente). */
+  function dependentesDe(id, marcadas) {
+    const d = D();
+    const fora = new Set([id]);
+    let mudou = true;
+    while (mudou) {
+      mudou = false;
+      marcadas.forEach((x) => {
+        const m = d.melhoriasPorId[x];
+        if (!m || fora.has(x)) return;
+        const resta = marcadas.filter((y) => !fora.has(y));
+        if ((m.req && fora.has(m.req)) || (m.reqQualquer && resta.filter((y) => y !== x).length === 0)) { fora.add(x); mudou = true; }
+      });
+    }
+    return [...fora];
+  }
+  /** Preço de um item superior/de Arcanium (Tabela 3-7, LB p. 122; p. 124–125). */
+  function valorSuperior(base, qtdMelhorias, mortifice, circuloArcanium) {
+    const d = D();
+    return (base.preco || 0) + d.precoMelhorias[Math.min(4, qtdMelhorias + (mortifice ? 1 : 0))] + (mortifice ? d.precoMortifice : 0) + (circuloArcanium ? d.precoArcanium(circuloArcanium) : 0);
+  }
+
+  /** Um item que o personagem já tinha: mágico ou mundano, este podendo ser superior e de Arcanium. */
+  function montarPossuido(p, i) {
+    const d = D();
+    const mag = p.magico ? d.itensMagicosPorId[p.magico] : null;
+    if (p.magico && !mag) return null;
+    const baseRef = mag ? mag.base || null : p.ref;
+    const base = baseRef ? d.catalogo[baseRef] : null;
+    if (!mag && !base) return null;
+    const mec = (base && d.efeitosItens[base.id]) || {};
+    const cats = mag ? [] : categoriasMelhoria(base);
+    const catM = base ? base.catMelhoria : null;
+    const melhoriasIds = mag ? mag.melhorias || [] : (p.melhorias || []).filter((id) => d.melhoriasPorId[id] && d.melhoriasPorId[id].cat.some((c) => cats.includes(c)));
+    const mortId = !mag && p.mortifice && CRIATURAS[p.mortifice] && MORTIFICE[catM] ? MORTIFICE[catM] : null;
+    const arcOk = !mag && p.arcanium && ['arma', 'armadura', 'escudo', 'esoterico'].includes(catM);
+    const magiaArc = arcOk && p.arcanium.magia ? d.magias[p.arcanium.magia] : null;
+
+    let categoria = mag ? (mag.armaduraPropria ? 'armadura' : base ? base.categoria : 'item') : base.categoria;
+    let dados = base ? { ...base } : mag && mag.armaduraPropria ? { id: 'magico-' + mag.id, nome: mag.nome, ...mag.armaduraPropria } : null;
+    const comParam = (e) => (e.p === 'param' ? (p.param ? { ...e, p: p.param } : null) : e);
+    const efeitosItem = [...(mec.efeitos || []), ...((mag && mag.efeitos) || [])].map(comParam).filter(Boolean);
+    const notas = [...(mec.notas || []), ...((mag && mag.notas) || [])];
+    const mods = { ataque: 0, dano: 0, margem: 0, mult: 0, alcance: 0, extra: [], notas: [] };
+    const somaArma = (a) => {
+      if (!a) return;
+      mods.ataque += a.ataque || 0; mods.dano += a.dano || 0; mods.margem += a.margem || 0; mods.mult += a.mult || 0; mods.alcance += a.alcance || 0;
+      if (a.extra) mods.extra.push(a.extra);
+      if (a.danoBase) mods.danoBase = a.danoBase;
+      if (a.tipo) mods.tipo = a.tipo;
+      (a.notas || []).forEach((n) => mods.notas.push(n));
+    };
+    somaArma(mag && mag.arma);
+    let armDef = (mag && mag.armadura && mag.armadura.defesa) || 0;
+    let armPen = 0;
+    let delicada = false;
+    const eso = (mec.eso || []).map((x) => ({ ...x }));
+    let periciaMais = 0;
+    const nomesMelhorias = [];
+    const aplicar = (m) => {
+      somaArma(m.arma);
+      if (m.armadura) { armDef += m.armadura.defesa || 0; armPen += m.armadura.pen || 0; if (m.armadura.delicada) delicada = true; }
+      if (m.eso) eso.push({ ...m.eso, ...(mec.instrumento ? { classe: 'bardo' } : {}) });
+      (m.efeitos || []).forEach((e) => efeitosItem.push(e));
+      if (m.pericia) periciaMais += m.pericia;
+      if (m.nota) notas.push(m.nota);
+    };
+    melhoriasIds.forEach((id) => { const m = d.melhoriasPorId[id]; aplicar(m); nomesMelhorias.push(m.nome.replace(/\s*\(.*\)$/, '').toLowerCase()); });
+    if (mortId) { const m = d.melhoriasPorId[mortId]; aplicar(m.criaturas[p.mortifice]); nomesMelhorias.push(`${m.nome.toLowerCase()} (${p.mortifice})`); }
+    if (arcOk) {
+      if (catM === 'arma') somaArma({ ataque: 2, dano: 2 });
+      else if (catM === 'esoterico') eso.push({ cd: 1 });
+      else armDef += 2;
+      notas.push(magiaArc ? `Arcanium: lança ${magiaArc.nome} pagando os PM dela (Int, Sab ou Car)` : 'Arcanium: escolha a magia contida no item');
+    }
+    // Aprimorado/Magistral: somam na perícia que o item já modifica; ferramenta de uso parcial vira nota
+    const periciaItem = periciaDoItem(base, p.param);
+    if (periciaMais && periciaItem) {
+      if (mec.parcial) notas.push(`+${periciaMais} em ${nomePericia(periciaItem)} ${mec.parcial}`);
+      else efeitosItem.push({ t: 'pericia', p: periciaItem, v: periciaMais });
+    }
+    if (dados && (categoria === 'armadura' || categoria === 'escudo')) {
+      const penBase = mag && mag.armadura && mag.armadura.penalidade != null ? mag.armadura.penalidade : dados.penalidade;
+      dados = { ...dados, defesa: dados.defesa + armDef, penalidade: Math.min(0, penBase + armPen), peso: (mag && mag.armadura && mag.armadura.peso) || dados.peso, delicada };
+    }
+    let espacosUn = mag && mag.espacos != null ? mag.espacos : base ? base.espacos || 0 : 1;
+    if (melhoriasIds.includes('discreto')) espacosUn = Math.max(Math.min(espacosUn, 1), espacosUn - 1);
+    let uso = mag ? mag.uso || (mag.tipo === 'arma' ? 'empunhado' : categoria === 'armadura' || categoria === 'escudo' ? 'armadura' : 'vestido') : mec.uso || (categoria === 'arma' || catM === 'esoterico' || catM === 'ferramenta' ? 'empunhado' : categoria === 'armadura' || categoria === 'escudo' ? 'armadura' : catM === 'vestuario' ? 'vestido' : 'outro');
+    if (uso === 'sem' && (efeitosItem.length || notas.length)) uso = 'vestido';
+    const sufixo = [arcOk ? 'de Arcanium' : '', nomesMelhorias.length && !mag ? `(${nomesMelhorias.join(', ')})` : ''].filter(Boolean).join(' ');
+    const nome = mag ? mag.nome : base.nome + (sufixo ? ' ' + sufixo : '');
+    let valor = null;
+    let valorTexto = '';
+    if (mag) { const f = d.faixaMagico[mag.poder]; valorTexto = f ? `item ${f.nome}: ${f.ate ? `${milhar(f.de)} a ${milhar(f.ate)} PP` : `mais de ${milhar(f.de)} PP`}` : ''; }
+    else {
+      const extra = melhoriasIds.length || mortId || arcOk;
+      valor = valorSuperior(base, melhoriasIds.length, !!mortId, arcOk ? (magiaArc ? magiaArc.circulo || 1 : 1) : 0);
+      valorTexto = extra ? `${milhar(valor)} PP${arcOk && !magiaArc ? ' (com magia de 1º ou 2º círculo)' : ''}` : `${milhar(valor)} PP`;
+    }
+    return {
+      chave: 'possuido.' + i, indice: i, possuido: true, origem: 'Já tinha', nome, ref: baseRef, categoria, dados, espacosUn, qtd: 1,
+      magico: mag, melhorias: melhoriasIds, mortifice: mortId ? p.mortifice : null, arcanium: arcOk ? { magia: magiaArc ? magiaArc.id : null } : null,
+      uso, efeitosItem, eso: eso.length ? eso : null, mods, notas, valor, valorTexto, pagar: !!p.pagar && !mag, emUsoSalvo: p.emUso,
+      param: p.param || null, parametro: mec.parametro || null, catMelhoria: mag ? null : catM,
+    };
+  }
+  const milhar = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+  /** Texto curto de um efeito de item, para a ficha. */
+  function descreverEfeito(e) {
+    const s = (v) => (v >= 0 ? '+' : '–') + Math.abs(v);
+    switch (e.t) {
+      case 'atr': return `${s(e.v)} em ${NOME_ATR[e.a]}`;
+      case 'pericia': return `${s(e.v)} em ${nomePericia(e.p)}`;
+      case 'defesa': return `${s(e.v)} na Defesa`;
+      case 'resist': return `${s(e.v)} nos testes de resistência`;
+      case 'pm': return `${s(e.v)} PM`;
+      case 'pv': return `${s(e.v)} PV`;
+      case 'desloc': return `${s(e.v)}m de deslocamento`;
+      case 'rd': return `redução de dano ${e.v}`;
+      case 'carga': return `${s(e.v)} espaços de carga`;
+      case 'danoCorpo': return `${s(e.v)} no dano corpo a corpo`;
+      case 'ataque': return `${s(e.v)} nos testes de ataque`;
+      case 'penArmadura': return `penalidade de armadura ${s(e.v)}`;
+      case 'defesaSomaAtr': return `soma ${NOME_ATR[e.a]} na Defesa`;
+      case 'danoExtraCorpo': return `+${e.texto} nos ataques corpo a corpo`;
+      default: return e.t;
+    }
+  }
+
+  /**
+   * Efeitos dos itens em uso, pela regra de acúmulo (LB p. 183 e 277): bônus de itens na mesma característica
+   * não se somam (vale o maior); penalidades somam; o mesmo item soma tudo o que dá. Itens vestidos além do
+   * limite (4, LB p. 97) não dão benefício. Cada item ganha i.relatorio com o que entrou e o que não somou.
+   */
+  function efeitosDeItens(itens, ctx) {
+    const ativos = itens.filter((i) => i.usavel && i.emUso);
+    let vestidos = 0;
+    ativos.forEach((i) => { if (i.uso === 'vestido') { vestidos += 1; i.foraDoLimite = vestidos > ctx.limiteVestidos; } });
+    const vale = (e) => !(e.classe && !ctx.classesIds.includes(e.classe)) && !(e.semClasse && ctx.classesIds.includes(e.semClasse)) && !(e.semProf && ctx.prof.has(e.semProf));
+    const melhor = {};
+    const penal = [];
+    const ignorados = [];
+    ativos.forEach((i) => {
+      i.relatorio = { aplicados: [], ignorados: [] };
+      if (i.foraDoLimite) return;
+      const porChave = {};
+      (i.efeitosItem || []).filter(vale).forEach((e0) => {
+        let lista = [e0];
+        if (e0.t === 'periciaCirculo') lista = ctx.circuloMax ? [{ t: 'pericia', p: e0.p, v: ctx.circuloMax }] : [];
+        if (e0.t === 'robeArquimago') lista = ctx.circuloArcano ? [{ t: 'defesa', v: 5 + ctx.circuloArcano }, { t: 'resist', v: Math.floor((5 + ctx.circuloArcano) / 2) }] : [];
+        lista.forEach((e) => {
+          const k = e.t + '|' + (e.p || e.a || e.texto || '');
+          if (porChave[k] && typeof e.v === 'number') porChave[k] = { ...porChave[k], v: porChave[k].v + e.v };
+          else if (!porChave[k]) porChave[k] = { ...e };
+        });
+      });
+      Object.entries(porChave).forEach(([k, e]) => {
+        if (typeof e.v === 'number' && e.v === 0) return;
+        if (typeof e.v === 'number' && e.v < 0) { penal.push({ e, i }); return; }
+        const atual = melhor[k];
+        if (!atual) { melhor[k] = { e, i }; return; }
+        if (typeof e.v === 'number' && e.v > atual.e.v) { ignorados.push({ e: atual.e, i: atual.i, por: i }); melhor[k] = { e, i }; }
+        else ignorados.push({ e, i, por: atual.i });
+      });
+    });
+    const fonteDe = (i) => ({ nome: i.nome, tipo: 'item', chave: 'item.' + i.chave, escolhas: [], efeitos: [] });
+    const efeitos = [...Object.values(melhor), ...penal].map(({ e, i }) => { i.relatorio.aplicados.push(descreverEfeito(e)); return { ...e, fonte: fonteDe(i) }; });
+    ignorados.forEach(({ e, i, por }) => i.relatorio.ignorados.push(`${descreverEfeito(e)}: não soma com ${por.nome} (bônus de itens não se acumulam)`));
+    return { efeitos, vestidos };
+  }
+  /** O melhor esotérico em uso para as magias de uma classe (uma magia recebe só um, LB p. 116). */
+  function melhorEsoterico(itens, c) {
+    let melhor = null;
+    itens.filter((i) => i.eso && i.usavel && i.emUso && !i.foraDoLimite).forEach((i) => {
+      let cd = 0;
+      let limite = 0;
+      i.eso.forEach((x) => { if ((x.classe && x.classe !== c.id) || (x.tipo && x.tipo !== c.magias.tipo)) return; cd += x.cd || 0; limite += x.limite || 0; });
+      if (!(cd || limite)) return;
+      if (!melhor || cd + limite > melhor.cd + melhor.limite || (cd + limite === melhor.cd + melhor.limite && cd > melhor.cd)) melhor = { cd, limite, nome: i.nome, chave: i.chave };
+    });
+    return melhor;
+  }
+  function aumentarMargem(critico, v) {
+    if (!critico || !v) return critico;
+    const m = /^(\d+)/.exec(critico);
+    const novo = Math.max(2, (m ? Number(m[1]) : 20) - v);
+    const resto = m ? critico.slice(m[0].length) : '/' + critico;
+    return novo + (resto === '/x2' ? '' : resto);
+  }
+  const passoAlcance = (alcance, v) => { const k = ALCANCES.indexOf(alcance); return k < 0 || !v ? alcance : ALCANCES[Math.min(ALCANCES.length - 1, k + v)]; };
 
   // ---------- pré-requisitos ----------
   /*
@@ -445,17 +695,39 @@
     // "por nível" de uma habilidade ou poder de classe conta o nível naquela classe (Poder Mágico: +1 PM por nível de mago)
     const nivelDoEfeito = (e) => (e.fonte && e.fonte.classeId ? prog.niveis[e.fonte.classeId] || 0 : nivel);
 
-    // atributos
-    const base = atributosBase(estado);
-    const atributos = { ...base };
-    const atrDetalhe = Object.fromEntries(ATRS.map((a) => [a, [{ de: 'Base', v: base[a] }]]));
-    efeitos.filter((e) => e.t === 'atr').forEach((e) => { atributos[e.a] += e.v; atrDetalhe[e.a].push({ de: e.fonte.nome, v: e.v }); });
-    const gastos = estado.atributos.metodo === 'pontos' ? pontosGastos(base) : null;
-
     // proficiências
     const prof = new Set();
     (classe ? classe.proficiencias : []).forEach((p) => prof.add(p));
     efeitos.filter((e) => e.t === 'proficiencia').forEach((e) => prof.add(e.v));
+
+    // magia: atributo-chave e círculo de cada classe que lança magias (cada uma pelo seu nível de classe)
+    const altArcana = efeitos.find((e) => e.t === 'atrMagiaArcana');
+    const conjuracoes = classesFicha.filter((x) => x.classe.magias).map((x) => {
+      let atr = x.classe.magias.atributo;
+      if (altArcana && x.classe.magias.tipo === 'arcana' && atr === 'int') atr = altArcana.a;
+      return { classe: x.classe, nivel: x.nivel, atr, circuloMax: circuloNoNivel(x.classe, x.nivel) };
+    });
+    const atrMagia = conjuracoes.length ? conjuracoes[0].atr : null;
+    const conjurador = conjuracoes.length > 0;
+    const circuloMax = conjuracoes.reduce((m, x) => Math.max(m, x.circuloMax), 0);
+
+    // equipamento, antes dos atributos: itens mágicos podem aumentá-los (LB p. 277)
+    const ctxEq = { prof, classe, fontes, nivel, classesIds: prog.ordem };
+    const eq = montarItens(estado, ctxEq);
+    const limiteVestidos = 4 + somar('vestidos');
+    const doItens = efeitosDeItens(eq.itens, {
+      limiteVestidos, prof, classesIds: prog.ordem, circuloMax,
+      circuloArcano: conjuracoes.filter((x) => x.classe.magias.tipo === 'arcana').reduce((m, x) => Math.max(m, x.circuloMax), 0),
+    });
+    doItens.efeitos.forEach((e) => efeitos.push(e));
+    if (doItens.vestidos > limiteVestidos) avisos.push(`${doItens.vestidos} itens vestidos com efeito; só ${limiteVestidos} dão benefício (LB p. 97). Desmarque "em uso" nos que sobram.`);
+
+    // atributos
+    const base = atributosBase(estado);
+    const atributos = { ...base };
+    const atrDetalhe = Object.fromEntries(ATRS.map((a) => [a, [{ de: 'Base', v: base[a], tipo: 'base' }]]));
+    efeitos.filter((e) => e.t === 'atr').forEach((e) => { atributos[e.a] += e.v; atrDetalhe[e.a].push({ de: e.fonte.nome, v: e.v, tipo: e.fonte.tipo }); });
+    const gastos = estado.atributos.metodo === 'pontos' ? pontosGastos(base) : null;
 
     // treinamento (ordem: classe fixa → origens → escolhas), LB p. 63
     const treinadas = [];
@@ -478,20 +750,7 @@
     }));
     repetidas.forEach((r) => avisos.push(`${nomePericia(r.p)} foi escolhida duas vezes (${r.de}). Troque uma das escolhas.`));
 
-    // magia: atributo-chave e círculo de cada classe que lança magias (cada uma pelo seu nível de classe)
-    const altArcana = efeitos.find((e) => e.t === 'atrMagiaArcana');
-    const conjuracoes = classesFicha.filter((x) => x.classe.magias).map((x) => {
-      let atr = x.classe.magias.atributo;
-      if (altArcana && x.classe.magias.tipo === 'arcana' && atr === 'int') atr = altArcana.a;
-      return { classe: x.classe, nivel: x.nivel, atr, circuloMax: circuloNoNivel(x.classe, x.nivel) };
-    });
-    const atrMagia = conjuracoes.length ? conjuracoes[0].atr : null;
-    const conjurador = conjuracoes.length > 0;
-    const circuloMax = conjuracoes.reduce((m, x) => Math.max(m, x.circuloMax), 0);
-
-    // equipamento
-    const ctxEq = { prof, classe, fontes, nivel, classesIds: prog.ordem };
-    const eq = montarItens(estado, ctxEq);
+    // armadura e escudo vestidos
     const emUso = eq.itens.filter((i) => i.usavel && i.emUso);
     const armadura = emUso.find((i) => i.categoria === 'armadura');
     const escudo = emUso.find((i) => i.categoria === 'escudo');
@@ -518,10 +777,9 @@
     const sobrecarregado = carga > limiteCarga;
     if (carga > 2 * limiteCarga) avisos.push(`Carga ${dec(carga)} passa do dobro do limite (${2 * limiteCarga}): impossível carregar tudo.`);
     else if (sobrecarregado) avisos.push(`Sobrecarregado: ${dec(carga)} de ${limiteCarga} espaços (penalidade de armadura –5 e –3m de deslocamento).`);
-    const limiteVestidos = 4 + somar('vestidos');
 
-    // penalidade de armadura
-    const penArmadura = (armadura ? armadura.dados.penalidade : 0) + (escudo ? escudo.dados.penalidade : 0) + (sobrecarregado ? -5 : 0);
+    // penalidade de armadura (Casaco Longo soma –2, LB p. 115)
+    const penArmadura = (armadura ? armadura.dados.penalidade : 0) + (escudo ? escudo.dados.penalidade : 0) + (sobrecarregado ? -5 : 0) + somar('penArmadura');
     // item sem proficiência: a penalidade dele vale em todas as perícias de For e Des (LB p. 107)
     const penNaoProf = (pesada && !prof.has('pesada') ? armadura.dados.penalidade : 0) + (escudo && !prof.has('escudo') ? escudo.dados.penalidade : 0);
 
@@ -588,7 +846,7 @@
         const cada = `${c.pvNivel} ${con >= 0 ? '+' : '–'} ${Math.abs(con)} Con cada${c.pvNivel + con < 1 ? ', mínimo 1' : ''}`;
         pvDet.push({ de: prog.multiclasse ? `${c.nome}, ${q} nível${q > 1 ? 'is' : ''}${c.id === classe.id ? ' seguinte' + (q > 1 ? 's' : '') : ''} (${cada})` : `Níveis 2 a ${nivel} (${cada})`, v });
       });
-      efeitos.filter((e) => e.t === 'pv1').forEach((e) => { total += e.v; pvDet.push({ de: e.fonte.nome, v: e.v }); });
+      efeitos.filter((e) => e.t === 'pv1' || e.t === 'pv').forEach((e) => { total += e.v; pvDet.push({ de: e.fonte.nome, v: e.v }); });
       efeitos.filter((e) => e.t === 'pvNivel').forEach((e) => { const v = e.v * nivelDoEfeito(e); total += v; pvDet.push({ de: e.fonte.nome, v }); });
       efeitos.filter((e) => e.t === 'pvNivelSeguinte').forEach((e) => { if (nivel > 1) { total += e.v * (nivel - 1); pvDet.push({ de: e.fonte.nome, v: e.v * (nivel - 1) }); } });
       efeitos.filter((e) => e.t === 'pvAtr').forEach((e) => { total += atributos[e.a]; pvDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v: atributos[e.a] }); });
@@ -624,6 +882,8 @@
       // armadura pesada não soma atributo, salvo Armadura Brilhante (Car)
       const brilhante = efeitos.find((e) => e.t === 'defesaAtrPesada');
       if (brilhante && atributos[brilhante.a] > 0) { atrDef = brilhante.a; valorAtrDef = atributos[brilhante.a]; } else { atrDef = null; valorAtrDef = 0; }
+      // melhoria Delicada: aplica 1 ponto de Destreza (LB p. 123)
+      if (armadura.dados.delicada && !atrDef && atributos.des > 0) { atrDef = 'des'; valorAtrDef = 1; }
     }
     const bonusArmadura = armadura ? armadura.dados.defesa : 0;
     const bonusEscudo = escudo ? escudo.dados.defesa + somar('escudoBonus') : 0;
@@ -635,6 +895,8 @@
       const v = Math.max(0, Math.min(atributos[e.a], nivel));
       if (v) { defOutros += v; defDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v }); }
     });
+    // Roupa de Bobo: soma Carisma na Defesa (LB p. 286)
+    efeitos.filter((e) => e.t === 'defesaSomaAtr').forEach((e) => { const v = atributos[e.a]; if (v) { defOutros += v; defDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v }); } });
     const defesa = { total: 10 + valorAtrDef + bonusArmadura + bonusEscudo + defOutros, atributo: atrDef, valorAtributo: valorAtrDef, armadura: bonusArmadura, escudo: bonusEscudo, outros: defOutros, detalhes: defDet, nomeArmadura: armadura && armadura.nome, nomeEscudo: escudo && escudo.nome, penalidade: penArmadura };
 
     // deslocamento (LB p. 71)
@@ -654,6 +916,7 @@
     const arcosSimples = tem('arcosSimples');
     const acuidade = tem('acuidade');
     const penMarcialExotica = somar('penalidadeMarcialExotica');
+    const extrasCorpo = efeitos.filter((e) => e.t === 'danoExtraCorpo').map((e) => e.texto);
     const luta = pericia('luta');
     const pontaria = pericia('pontaria');
     const ataques = eq.itens.filter((i) => i.categoria === 'arma' && i.dados && i.dados.dano).map((i) => {
@@ -684,13 +947,22 @@
         if (v) { danoBonus += v; notas.push(`${e.fonte.nome} +${v}`); }
       });
       efeitos.filter((e) => e.t === 'armaBonus' && e.arma === w.id).forEach((e) => { teste += e.ataque || 0; danoBonus += e.dano || 0; });
-      const dano = w.dano + (danoBonus ? (danoBonus > 0 ? '+' : '') + danoBonus : '');
+      // item mágico, melhorias e Arcanium da própria arma (somam entre si: são do mesmo item, LB p. 125)
+      const mods = i.mods || {};
+      teste += mods.ataque || 0;
+      danoBonus += mods.dano || 0;
+      const extras = [...(mods.extra || []), ...(distancia ? [] : extrasCorpo)];
+      const dano = (mods.danoBase || w.dano) + (danoBonus ? (danoBonus > 0 ? '+' : '') + danoBonus : '') + extras.map((x) => '+' + x.split(' ')[0]).join('');
+      extras.filter((x) => / /.test(x)).forEach((x) => notas.push('+' + x));
+      (mods.notas || []).forEach((n) => notas.push(n));
       let critico = w.critico || 'x2';
+      if (mods.margem) critico = aumentarMargem(critico, mods.margem);
       if (critMais && (!distancia || arremesso)) critico = aumentarMultiplicador(critico, critMais);
-      if (props.includes('arremessavel')) notas.push(`arremesso: Pontaria ${sinal(pontaria.total - atributos[pontaria.atributo] + atributos.des + ataqueGeral)}`);
+      if (mods.mult) critico = aumentarMultiplicador(critico, mods.mult);
+      if (props.includes('arremessavel')) notas.push(`arremesso: Pontaria ${sinal(pontaria.total - atributos[pontaria.atributo] + atributos.des + ataqueGeral + (mods.ataque || 0))}`);
       return {
-        nome: i.nome, teste, testeTexto: sinal(teste), dano, critico, alcance: w.alcance || '—',
-        tipo: w.tipo || '', espacos: i.espacosUn, notas, distancia,
+        nome: i.nome, teste, testeTexto: sinal(teste), dano, critico, alcance: passoAlcance(w.alcance, mods.alcance) || '—',
+        tipo: mods.tipo || w.tipo || '', espacos: i.espacosUn, notas, distancia,
       };
     });
 
@@ -710,6 +982,9 @@
       cj.foraPermitidas = daConjuracao('magiasForaLista', cj, i);
       cj.cd = cdBase + atributos[cj.atr] + (c.magias.tipo === 'arcana' ? cdArcana : 0) + cdFortalecida;
       cj.limitePM = cj.nivel;
+      // esotérico empunhado: o melhor para esta classe soma na CD e no limite de PM das magias (LB p. 116)
+      cj.esoterico = melhorEsoterico(eq.itens, c);
+      if (cj.esoterico) { cj.cd += cj.esoterico.cd; cj.limitePM += cj.esoterico.limite; }
       cj.escolhidas = magiasEscolhidasDe(estado, c.id).filter((id) => d.magias[id]);
       const quando = prog.multiclasse ? `com ${cj.nivel} níve${cj.nivel > 1 ? 'is' : 'l'} de ${c.nome.toLowerCase()}` : `no ${nivel}º nível`;
       const deQuem = conjuracoes.length > 1 ? ` de ${c.nome.toLowerCase()}` : '';
@@ -879,7 +1154,8 @@
       pv, pvDet, pm, pmDet, limitePM: nivel, defesa, deslocamento, tamanho, sentidos, rd, rdDet,
       prof, proficiencias: [...prof].map((p) => PROFICIENCIAS[p] || (d.catalogo[p] || {}).nome || p),
       ataques, magias: magiasConhecidas, atrMagia, cdBase, cdMagiasClasse, cdVontade, conjurador, circuloMax, qtdMagias, magiasForaPermitidas,
-      habilidades, poderes, vagasNivel, contextoNoNivel, equipamento: eq, carga, limiteCarga, sobrecarregado, limiteVestidos,
+      habilidades, poderes, vagasNivel, contextoNoNivel, equipamento: eq, carga, limiteCarga, sobrecarregado, limiteVestidos, vestidos: doItens.vestidos,
+      itensComEfeito: eq.itens.filter((i) => i.usavel && (i.relatorio || (i.notas || []).length)),
       qtdInt, avisos, pendencias,
     };
   }
@@ -928,7 +1204,7 @@
 
   G.regras = {
     ATRS, NOME_ATR, ABREV, CUSTO_PONTOS, PONTOS_TOTAL, CUSTO_CIRCULO, OFICIOS, PROFICIENCIAS, NIVEL_MAX,
-    converterRolagem, pontosGastos, atributosBase, treinoBonus, sinal, rolar, patamar, nivelDe, chaveVaga, progressao, vagasDaProgressao, magiasEscolhidasDe,
+    converterRolagem, pontosGastos, atributosBase, treinoBonus, sinal, rolar, patamar, nivelDe, chaveVaga, progressao, vagasDaProgressao, magiasEscolhidasDe, melhoriasDoItem, dependentesDe, montarPossuido, valorSuperior,
     circuloNoNivel, magiasDaClasseNoNivel, dinheiroInicialDoNivel, parametroCompleto,
     estadoNovo, calcular, coletarFontes, avaliarPreRequisito, listaDeMagiasDaClasse, magiasDoCirculo, tiposElementais, nomePericia, rotuloParametro,
   };

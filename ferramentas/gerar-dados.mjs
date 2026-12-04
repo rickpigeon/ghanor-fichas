@@ -541,10 +541,51 @@ function equipamento() {
   for (const s of secoes(descI)) {
     if (s.nivel < 3) continue;
     const { nome } = nomePagina(s.titulo);
-    const it = itens.find((x) => chave(x.nome) === chave(nome));
+    // a descrição e a Tabela 3-6 dão nomes diferentes a dois itens de vestuário
+    const ALIAS = { robemistico: 'robedemago', vestedacorte: 'trajedacorte' };
+    const it = itens.find((x) => chave(x.nome) === chave(nome)) || itens.find((x) => chave(x.nome) === ALIAS[chave(nome)]);
     if (it && !it.texto) it.texto = limpar(s.corpo);
   }
   return { armas, armaduras, itens };
+}
+
+/** Itens especiais (LB p. 122–125): melhorias, melhorias de mortífice e Arcanium; itens mágicos (LB p. 277–287). */
+function itensEspeciais() {
+  const md = LB('06-equipamento.md');
+  const melhorias = [];
+  const tm = md.slice(md.indexOf('### Melhorias (p. 122)'), md.indexOf('## Arcanium'));
+  for (const s of secoes(tm)) {
+    const mortifice = s.nivel === 3 && /^(Ceifadora|Mortalha|Necromágico) \(/.test(s.titulo);
+    if (s.nivel !== 4 && !mortifice) continue;
+    const { nome, pagina } = nomePagina(s.titulo);
+    melhorias.push({ id: slug(nome), nome, pagina, texto: limpar(s.corpo), ...(mortifice ? { mortifice: true } : {}) });
+  }
+  const ta = md.slice(md.indexOf('## Arcanium (p. 125)'), md.indexOf('## Alquimia Mística'));
+  const arcanium = { pagina: '125', texto: limpar(ta.split('\n').slice(1).join('\n').split('\n| Magia contida')[0]) };
+  const ts = md.slice(md.indexOf('## Itens Superiores (p. 122)'), md.indexOf('### Tabela 3-7'));
+  const superiores = { pagina: '122', texto: limpar(ts.split('\n').slice(1).join('\n')) };
+
+  const m13 = LB('13-recompensas-tesouros-itens-magicos.md');
+  const lista = m13.slice(m13.indexOf('## Lista de Itens Mágicos'), m13.indexOf('## Observações do conversor'));
+  const itensMagicos = [];
+  for (const s of secoes(lista)) {
+    if (s.nivel !== 3) continue;
+    const { nome, pagina } = nomePagina(s.titulo);
+    const partes = s.corpo.split(/\n\s*\n/);
+    const cab = partes[0].startsWith('*') ? partes.shift() : '';
+    const tipo = /^\*(Arma|Armadura|Acessório)\b/.exec(cab);
+    const poder = /\((P|M|G)\)/.exec(cab);
+    itensMagicos.push({
+      id: slug(nome), nome, pagina,
+      tipo: tipo ? { Arma: 'arma', Armadura: 'armadura', Acessório: 'acessorio' }[tipo[1]] : null,
+      poder: poder ? poder[1] : null,
+      ...(/—|Sem ícone/.test(cab) ? { notaConversor: limpar(cab.replace(/^\*|\*$/g, '')) } : {}),
+      texto: limpar(partes.join('\n\n')),
+    });
+  }
+  if (melhorias.length < 30) avisar('Poucas melhorias lidas: ' + melhorias.length);
+  if (itensMagicos.length !== 112) avisar('Itens mágicos lidos: ' + itensMagicos.length + ' (esperado 112)');
+  return { melhorias, arcanium, superiores, itensMagicos };
 }
 
 // ---------- montagem ----------
@@ -576,6 +617,7 @@ const saida = {
   tradicoes: tradicoes(),
   magias, listas,
   ...equipamento(),
+  ...itensEspeciais(),
 };
 
 // conferências
@@ -585,6 +627,7 @@ const resumo = {
   racas: conta(saida.racas), origens: conta(saida.origens), santos: conta(saida.santos), tradicoes: conta(saida.tradicoes),
   magias: magias.length, listas: Object.fromEntries(Object.entries(listas).map(([k, v]) => [k, Object.values(v.circulos).map((x) => x.length).join('/')])),
   armas: saida.armas.length, armaduras: saida.armaduras.length, itens: saida.itens.length,
+  melhorias: saida.melhorias.length, itensMagicos: saida.itensMagicos.length,
 };
 
 const js = '/* Gerado por ferramentas/gerar-dados.mjs a partir dos livros convertidos. Não edite à mão. */\n'
