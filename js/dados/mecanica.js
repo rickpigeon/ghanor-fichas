@@ -45,6 +45,12 @@
  *                      cumulativo: true soma com as outras (Foco em Magia). Sem isso vale a maior redução
  *                      e nada custa menos de 1 PM (LB p. 183)
  *   limitePMAtr        soma o atributo-chave no limite de PM por magia (Magia Ilimitada)
+ *   cargaAtr a         soma o atributo a no limite de carga (Inventário Organizado)
+ *   meioEspacoQuarto   itens de meio espaço ocupam 1/4 de espaço (Inventário Organizado)
+ *   armaCond alvo ...  bônus nos ataques de um tipo de arma: alvo = todas | disparo | duasMaos | alongada |
+ *                      arremesso | exotica | umaMaoCorpo | natural; ataque, dano, danoAtr (soma o atributo no dano),
+ *                      margem, ataqueSe/ataqueSeV (+ataque se tiver o efeito ataqueSe); nota = só texto no ataque
+ *   saqueRapido        marca o poder Saque Rápido (Estilo de Arremesso pede)
  *
  * Condições que qualquer efeito pode ter (o motor descarta o efeito se não valer):
  *   semPesada: true    só sem armadura pesada
@@ -446,6 +452,17 @@
   // Efeitos dos poderes gerais que mudam números da ficha (os demais ficam só no texto)
   const poderes = {
     'magia-ilimitada': [{ t: 'limitePMAtr' }],
+    'inventario-organizado': [{ t: 'cargaAtr', a: 'int' }, { t: 'meioEspacoQuarto' }],
+    'costas-largas': [{ t: 'carga', v: 5 }, { t: 'vestidos', v: 1 }],
+    // poderes de combate com bônus fixo para um tipo de arma (LB p. 85–89); os que dependem da situação ficam no texto
+    'precisao-letal': [{ t: 'armaCond', alvo: 'todas', margem: 1 }],
+    'estilo-de-disparo': [{ t: 'armaCond', alvo: 'disparo', danoAtr: 'des' }],
+    'estilo-de-duas-maos': [{ t: 'armaCond', alvo: 'duasMaos', dano: 5 }],
+    'estilo-de-arma-longa': [{ t: 'armaCond', alvo: 'alongada', ataque: 2 }],
+    'estilo-de-arremesso': [{ t: 'armaCond', alvo: 'arremesso', dano: 2, ataqueSe: 'saqueRapido', ataqueSeV: 2 }],
+    gladiador: [{ t: 'armaCond', alvo: 'exotica', dano: 2 }],
+    'ataque-preciso': [{ t: 'armaCond', alvo: 'umaMaoCorpo', nota: 'com a outra mão vazia, margem de ameaça +2 e multiplicador +1' }],
+    'estilo-de-uma-arma': [{ t: 'armaCond', alvo: 'umaMaoCorpo', nota: 'com a outra mão vazia, +2 no ataque e na Defesa' }],
     esquiva: [{ t: 'defesa', v: 2 }, { t: 'pericia', p: 'reflexos', v: 2 }],
     vitalidade: [{ t: 'pvNivel', v: 1 }, { t: 'pericia', p: 'fortitude', v: 2 }],
     atletico: [{ t: 'pericia', p: 'atletismo', v: 2 }, { t: 'desloc', v: 3 }],
@@ -453,7 +470,7 @@
     investigador: [{ t: 'pericia', p: 'investigacao', v: 2 }, { t: 'somaAtrPericia', p: 'intuicao', a: 'int' }],
     'sentidos-agucados': [{ t: 'pericia', p: 'percepcao', v: 2 }],
     'vontade-de-ferro': [{ t: 'pmMeioNivel', v: 1 }, { t: 'pericia', p: 'vontade', v: 2 }],
-    'saque-rapido': [{ t: 'pericia', p: 'iniciativa', v: 2 }],
+    'saque-rapido': [{ t: 'pericia', p: 'iniciativa', v: 2 }, { t: 'saqueRapido' }],
     acrobatico: [{ t: 'atrPericiaMax', p: 'atletismo', a: 'des' }],
     encouracado: [{ t: 'defesa', v: 2, soPesada: true }],
     'estilo-de-arma-e-escudo': [{ t: 'escudoBonus', v: 2 }],
@@ -484,6 +501,7 @@
     'furia-do-deserto': [{ t: 'desloc', v: 3 }],
     'pele-de-ferro': [{ t: 'defesa', v: 4, semPesada: true }],
     'pele-de-aco': [{ t: 'defesa', v: 4, semPesada: true }],
+    'presas-afiadas': [{ t: 'armaCond', alvo: 'natural', margem: 2 }],
     'totem-espiritual': [{ t: 'pmAtr', a: 'sab' }],
     'aumentar-repertorio': aprendeMagias(2),
     'diletante-mistico': aprendeMagias(1, 1),

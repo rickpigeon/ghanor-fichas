@@ -576,5 +576,86 @@ caso('Totem Espiritual: a magia do animal (LB p. 28)', () => {
   igual('sem animal ainda: nenhuma magia', (() => { e.escolhas[R.chaveVaga(4)] = { fonte: 'classe', id: 'totem-espiritual' }; return R.calcular(e).magias.length; })(), 0);
 });
 
+caso('Inventário Organizado: Int no limite de carga e meio espaço vira 1/4 (LB p. 90)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 2;
+  e.atributos.base = { for: 2, des: 1, con: 1, int: 1, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'soldado'; e.origem = 'acolito';
+  e.escolhas['raca:atributos'] = ['for', 'con', 'sab'];
+  e.equipamento = { ...e.equipamento, armaSimples: 'adaga', armaMarcial: 'espada-longa', armadura: null, dinheiroInicial: 500 };
+  const semPoder = R.calcular(e);
+  igual('sem o poder: 10 + 2 × For 3', semPoder.limiteCarga, 16);
+  // enche a mochila até 1 espaço acima do limite, com item inteiro
+  e.equipamento.extras = [{ nome: 'Baú de pedras', espacos: 17 - semPoder.carga }];
+  let f = R.calcular(e);
+  igual('carga 17 de 16: sobrecarregado', [f.carga, f.sobrecarregado], [17, true]);
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'geral', id: 'inventario-organizado' };
+  f = R.calcular(e);
+  igual('com o poder: limite 10 + 6 + Int 1', f.limiteCarga, 17);
+  igual('não está mais sobrecarregado', [f.carga <= 17, f.sobrecarregado], [true, false]);
+  igual('nenhum aviso de sobrecarga', f.avisos.some((a) => /Sobrecarregado/.test(a)), false);
+  igual('a conta do limite cita o poder', f.limiteCargaDet.some((x) => /Inventário Organizado/.test(x.de) && x.v === 1), true);
+  const antes = f.carga;
+  e.equipamento.compras = [{ ref: 'racao-de-viagem-por-dia', qtd: 4 }];
+  f = R.calcular(e);
+  const racao = f.equipamento.itens.find((i) => i.ref === 'racao-de-viagem-por-dia');
+  igual('4 rações de meio espaço ocupam 1 espaço', racao.espacos, 1);
+  igual('as 4 rações somam 1 à carga', f.carga - antes, 1);
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'geral', id: 'esquiva' };
+  igual('sem o poder, as rações voltam a 2 espaços', R.calcular(e).equipamento.itens.find((i) => i.ref === 'racao-de-viagem-por-dia').espacos, 2);
+});
+
+caso('Costas Largas: +5 de carga e +1 item vestido (LB p. 90)', () => {
+  const e = guerreiro();
+  e.nivel = 2;
+  let f = R.calcular(e);
+  const [carga0, vest0] = [f.limiteCarga, f.limiteVestidos];
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'geral', id: 'costas-largas' };
+  f = R.calcular(e);
+  igual('limite de carga +5', f.limiteCarga - carga0, 5);
+  igual('itens vestidos 4 → 5', [vest0, f.limiteVestidos], [4, 5]);
+});
+
+caso('Poderes de estilo de arma e Precisão Letal nos ataques (LB p. 85–89)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 10;
+  e.atributos.base = { for: 2, des: 2, con: 1, int: 1, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'soldado'; e.origem = 'acolito';
+  e.escolhas['raca:atributos'] = ['for', 'des', 'con'];
+  e.escolhas['classe:ou0'] = 'luta';
+  e.escolhas['classe:pericias'] = ['pontaria', 'iniciativa'];
+  e.equipamento = { ...e.equipamento, armaSimples: 'adaga', armaMarcial: 'montante', armadura: null, dinheiroInicial: 100000, compras: [{ ref: 'arco-curto', qtd: 1 }, { ref: 'pique', qtd: 1 }, { ref: 'azagaia', qtd: 1 }] };
+  const f0 = R.calcular(e);
+  [[2, 'estilo-de-disparo'], [3, 'estilo-de-duas-maos'], [4, 'estilo-de-arma-longa'], [5, 'estilo-de-arremesso'], [6, 'saque-rapido'], [8, 'estilo-de-uma-arma'], [9, 'ataque-preciso'], [10, 'precisao-letal']]
+    .forEach(([n, id]) => { e.escolhas[R.chaveVaga(n)] = { fonte: 'geral', id }; });
+  const f = R.calcular(e);
+  igual('nenhum pré-requisito falhou', f.avisos.filter((a) => /pré-requisito/.test(a)), []);
+  const at = (ff, nome) => ff.ataques.find((a) => a.nome === nome);
+  const bonusDano = (a) => Number((/[+–-]\d+$/.exec(a.dano) || ['0'])[0].replace('–', '-'));
+  const delta = (nome) => [at(f, nome).teste - at(f0, nome).teste, bonusDano(at(f, nome)) - bonusDano(at(f0, nome))];
+  igual('arco curto: Estilo de Disparo soma Des 3 no dano', delta('Arco curto'), [0, 3]);
+  igual('montante: Estilo de Duas Mãos +5 no dano', delta('Montante'), [0, 5]);
+  igual('pique: arma longa +2 no ataque e duas mãos +5 no dano', delta('Pique'), [2, 5]);
+  igual('azagaia: +2 no dano e, com Saque Rápido, +2 no ataque', delta('Azagaia'), [2, 2]);
+  igual('adaga: o bônus de arremesso fica em nota (só quando arremessada)', [delta('Adaga'), at(f, 'Adaga').notas.some((n) => /arremessada: \+2 no ataque e \+2 no dano/.test(n))], [[0, 0], true]);
+  igual('adaga: Estilo de Uma Arma e Ataque Preciso como nota', ['Estilo de Uma Arma', 'Ataque Preciso'].every((p) => at(f, 'Adaga').notas.some((n) => n.startsWith(p + ':'))), true);
+  igual('montante (duas mãos) não recebe a nota de uma arma', at(f, 'Montante').notas.some((n) => /Estilo de Uma Arma/.test(n)), false);
+  igual('Precisão Letal: margem +1 em todas (adaga 19 → 18)', [at(f0, 'Adaga').critico, at(f, 'Adaga').critico], ['19', '18']);
+});
+
+caso('Presas Afiadas: margem +2 nas armas naturais (LB p. 48)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 2;
+  e.atributos.base = { for: 1, des: 1, con: 1, int: 0, sab: 3, car: 0 };
+  e.raca = 'aberrante'; e.classe = 'druida'; e.origem = 'acolito';
+  e.escolhas['raca.mutacoes:mutacoes'] = ['ascetico', 'couro-rochoso', 'mordida', 'veloz'];
+  e.equipamento = { ...e.equipamento, armaSimples: 'clava', dinheiroInicial: 10 };
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'classe', id: 'presas-afiadas' };
+  const f = R.calcular(e);
+  const mordida = f.ataques.find((a) => a.nome === 'Mordida');
+  igual('Mordida x2 vira 18/x2', mordida && mordida.critico, '18');
+  igual('a clava não muda', f.ataques.find((a) => a.nome === 'Clava').critico, 'x2');
+});
+
 console.log(`\n${total - falhas}/${total} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

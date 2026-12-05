@@ -12,7 +12,7 @@
   // ---------- utilidades ----------
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const sinal = (n) => (n == null ? '—' : R.sinal(n));
-  const dec = (n) => String(Math.round((Number(n) || 0) * 10) / 10).replace('.', ',').replace('-', '–');
+  const dec = (n) => String(Math.round((Number(n) || 0) * 100) / 100).replace('.', ',').replace('-', '–');
   const pp = (n) => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 }).replace('-', '–') + ' PP';
   const porNome = (a, b) => a.nome.localeCompare(b.nome, 'pt');
   const nomePer = (id) => R.nomePericia(id);
@@ -179,6 +179,8 @@
       case 'danoCorpo': return `+${e.v} em dano corpo a corpo`;
       case 'desloc': return `+${e.v}m de deslocamento`;
       case 'carga': return `+${e.v} espaços de carga`;
+      case 'cargaAtr': return `carga + ${R.NOME_ATR[e.a]}`;
+      case 'meioEspacoQuarto': return 'itens de ½ espaço ocupam ¼';
       case 'atr': return `${R.ABREV[e.a]} ${sinal(e.v)}`;
       case 'proficiencia': return 'proficiência com ' + (R.PROFICIENCIAS[e.v] || (D.catalogo[e.v] || {}).nome || e.v).toLowerCase();
       case 'magia': return 'aprende ' + ((D.magias[e.id] || {}).nome || e.id);
@@ -847,10 +849,15 @@
       ${termo ? '' : `<div class="chips" style="margin-bottom:10px">${CATS.map(([k, n]) => `<button class="chip" data-acao="loja-cat" data-v="${k}" aria-pressed="${ui.loja.cat === k}" data-foco="cat-${k}">${n}</button>`).join('')}</div>`}
       <div class="lista-itens" style="max-height:420px;overflow:auto" data-rolagem="loja">${achados.map((x) => `<div class="it"><div class="it-linha" style="grid-template-columns:1fr auto auto"><span><span class="titulo">${esc(x.nome)}</span> <span class="meta">${esc([metaItem(x), dec(x.espacos || 0) + ' esp.'].filter(Boolean).join(' · '))}</span></span><span class="num">${pp(x.preco || 0)}</span><button class="btn peq" data-acao="comprar" data-ref="${x.id}" aria-label="Comprar ${esc(x.nome)}" data-foco="comp-${x.id}">${ic('mais')}Comprar</button></div></div>`).join('') || '<p class="dica" style="padding:12px 14px">Nada com esse nome.</p>'}</div>`);
     // mochila
+    const detalheCarga = (f) => {
+      const extras = (f.limiteCargaDet || []).slice(1).filter((x) => x.v);
+      const lim = extras.length ? `Limite: 10 ${extras.map((x) => `${x.v < 0 ? '–' : '+'} ${Math.abs(x.v)} de ${x.de}`).join(' ')}. ` : '';
+      return lim + (f.cargaQuarto ? `Itens de ½ espaço contam ¼ (${f.cargaQuarto}, LB p. 90). ` : '');
+    };
     const carga = ficha.carga;
     const lim = ficha.limiteCarga;
     b.push(`<h2 class="secao">Mochila</h2>
-      <div class="carga"><span>Carga <strong class="num">${dec(carga)}</strong> de ${lim} espaços${ficha.sobrecarregado ? ' · <strong style="color:var(--sangue)">sobrecarregado</strong>' : ''}</span><div class="carga-barra ${ficha.sobrecarregado ? 'sobre' : ''}"><i style="transform:scaleX(${Math.min(1, carga / (lim * 2)).toFixed(3)})"></i></div><span class="pag">A barra vai até o dobro do limite, o máximo que se carrega (LB p. 97).</span></div>
+      <div class="carga"><span>Carga <strong class="num">${dec(carga)}</strong> de ${lim} espaços${ficha.sobrecarregado ? ' · <strong style="color:var(--sangue)">sobrecarregado</strong>' : ''}</span><div class="carga-barra ${ficha.sobrecarregado ? 'sobre' : ''}"><i style="transform:scaleX(${Math.min(1, carga / (lim * 2)).toFixed(3)})"></i></div><span class="pag">${esc(detalheCarga(ficha))}A barra vai até o dobro do limite, o máximo que se carrega (LB p. 97).</span></div>
       <div class="rolavel"><table class="tabela"><thead><tr><th>Item</th><th class="n">Qtd</th><th class="n">Espaços</th><th>De onde</th><th></th></tr></thead><tbody>
       ${e2.itens.map((it) => {
         let acoes = '';
@@ -859,7 +866,7 @@
         if (mc) acoes += `<span class="passador" style="margin-left:6px"><button data-acao="compra-qtd" data-i="${mc[1]}" data-d="-1" aria-label="Menos" data-foco="cq-${mc[1]}-">${ic('menos')}</button><output class="num">${it.qtd}</output><button data-acao="compra-qtd" data-i="${mc[1]}" data-d="1" aria-label="Mais" data-foco="cq-${mc[1]}+">${ic('mais')}</button></span>`;
         const mx = /^extra\.(\d+)$/.exec(it.chave);
         if (mx) acoes += `<button class="btn peq discreto" data-acao="extra-remover" data-i="${mx[1]}" aria-label="Remover ${esc(it.nome)}">${ic('x')}</button>`;
-        return `<tr><td>${esc(it.nome)}${metaItem(it.dados) ? ` <span class="pag">${esc(metaItem(it.dados))}</span>` : ''}</td><td class="n">${it.qtd}</td><td class="n">${dec(it.espacos)}</td><td class="pag">${esc(it.origem)}</td><td style="white-space:nowrap">${acoes}</td></tr>`;
+        return `<tr><td>${esc(it.nome)}${metaItem(it.dados) ? ` <span class="pag">${esc(metaItem(it.dados))}</span>` : ''}</td><td class="n">${it.qtd}</td><td class="n"${it.espacosNota ? ` title="${esc(it.espacosNota)}"` : ''}>${dec(it.espacos)}</td><td class="pag">${esc(it.origem)}</td><td style="white-space:nowrap">${acoes}</td></tr>`;
       }).join('')}</tbody></table></div>
       <div class="extra-linha"><label class="campo"><span>Anotar item à mão</span><input type="text" id="extra-nome" placeholder="ex.: carta da irmã"></label><label class="campo estreito"><span>Espaços</span><input type="number" id="extra-esp" min="0" step="0.5" value="0"></label><button class="btn" data-acao="extra-add">${ic('mais')}Anotar</button></div>`);
     b.push(blocoPossuidos());

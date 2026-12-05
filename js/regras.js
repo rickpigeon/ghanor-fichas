@@ -20,7 +20,7 @@
   const PROFICIENCIAS = { marcial: 'Armas marciais', exotica: 'Armas exóticas', pesada: 'Armaduras pesadas', escudo: 'Escudos' };
   const NIVEL_MAX = 20;
 
-  const dec = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
+  const dec = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
   const treinoBonus = (nivel) => (nivel >= 15 ? 6 : nivel >= 7 ? 4 : 2); // LB p. 75
   const sinal = (n) => (n >= 0 ? '+' + n : '–' + Math.abs(n));
   const rolar = (expr) => {
@@ -777,7 +777,13 @@
 
     // carga (LB p. 97)
     const forca = atributos.for;
-    const limiteCarga = 10 + (forca >= 0 ? 2 * forca : forca) + somar('carga');
+    const limiteCargaDet = [{ de: 'base', v: 10 }, { de: 'For', v: forca >= 0 ? 2 * forca : forca }];
+    efeitos.filter((e) => e.t === 'carga').forEach((e) => limiteCargaDet.push({ de: e.fonte ? e.fonte.nome : 'carga', v: e.v }));
+    // Inventário Organizado: soma Int no limite e itens de meio espaço ocupam 1/4 (LB p. 90)
+    efeitos.filter((e) => e.t === 'cargaAtr').forEach((e) => limiteCargaDet.push({ de: `${ABREV[e.a]} (${e.fonte ? e.fonte.nome : ''})`, v: atributos[e.a] }));
+    const limiteCarga = limiteCargaDet.reduce((s, x) => s + x.v, 0);
+    const quarto = efeitos.find((e) => e.t === 'meioEspacoQuarto');
+    if (quarto) eq.itens.filter((i) => i.espacosUn === 0.5).forEach((i) => { i.espacosUn = 0.25; i.espacos = 0.25 * i.qtd; i.espacosNota = `¼ de espaço (${quarto.fonte ? quarto.fonte.nome : ''})`; });
     const carga = eq.itens.reduce((s, i) => s + (i.espacos || 0), 0);
     const sobrecarregado = carga > limiteCarga;
     if (carga > 2 * limiteCarga) avisos.push(`Carga ${dec(carga)} passa do dobro do limite (${2 * limiteCarga}): impossível carregar tudo.`);
@@ -952,6 +958,22 @@
         if (v) { danoBonus += v; notas.push(`${e.fonte.nome} +${v}`); }
       });
       efeitos.filter((e) => e.t === 'armaBonus' && e.arma === w.id).forEach((e) => { teste += e.ataque || 0; danoBonus += e.dano || 0; });
+      // poderes com bônus para um tipo de arma (Estilo de Disparo, Precisão Letal…)
+      const tipoArma = { todas: true, disparo: distancia && !arremesso, duasMaos: !distancia && w.empunhadura === 'duas', alongada: props.includes('alongada'), arremesso, exotica: w.proficiencia === 'exotica', umaMaoCorpo: !distancia && !i.natural && (w.empunhadura === 'leve' || w.empunhadura === 'uma'), natural: !!i.natural };
+      let margemPoderes = 0;
+      efeitos.filter((e) => e.t === 'armaCond').forEach((e) => {
+        const nome = e.fonte ? e.fonte.nome : '';
+        const at = (e.ataque || 0) + (e.ataqueSe && tem(e.ataqueSe) ? e.ataqueSeV || 0 : 0);
+        const dn = (e.dano || 0) + (e.danoAtr ? atributos[e.danoAtr] : 0);
+        const partes = (x, y) => [x ? `${sinal(x)} no ataque` : '', y ? `${sinal(y)} no dano` : ''].filter(Boolean).join(' e ');
+        // arma arremessável (adaga, lança…): o bônus vale só quando arremessada
+        if (e.alvo === 'arremesso' && props.includes('arremessavel')) { if (at || dn) notas.push(`arremessada: ${partes(at, dn)} (${nome})`); return; }
+        if (!tipoArma[e.alvo]) return;
+        if (e.nota) { notas.push(`${nome}: ${e.nota}`); return; }
+        teste += at; danoBonus += dn; margemPoderes += e.margem || 0;
+        const txt = [partes(at, dn), e.margem ? `margem de ameaça +${e.margem}` : ''].filter(Boolean).join(', ');
+        if (txt) notas.push(`${nome} ${txt}`);
+      });
       // item mágico, melhorias e Arcanium da própria arma (somam entre si: são do mesmo item, LB p. 125)
       const mods = i.mods || {};
       teste += mods.ataque || 0;
@@ -962,6 +984,7 @@
       (mods.notas || []).forEach((n) => notas.push(n));
       let critico = w.critico || 'x2';
       if (mods.margem) critico = aumentarMargem(critico, mods.margem);
+      if (margemPoderes) critico = aumentarMargem(critico, margemPoderes);
       if (critMais && (!distancia || arremesso)) critico = aumentarMultiplicador(critico, critMais);
       if (mods.mult) critico = aumentarMultiplicador(critico, mods.mult);
       if (props.includes('arremessavel')) notas.push(`arremesso: Pontaria ${sinal(pontaria.total - atributos[pontaria.atributo] + atributos.des + ataqueGeral + (mods.ataque || 0))}`);
@@ -1210,7 +1233,7 @@
       pv, pvDet, pm, pmDet, limitePM: nivel, defesa, deslocamento, tamanho, sentidos, rd, rdDet,
       prof, proficiencias: [...prof].map((p) => PROFICIENCIAS[p] || (d.catalogo[p] || {}).nome || p),
       ataques, magias: magiasConhecidas, ajusteDaMagia, atrMagia, cdBase, cdMagiasClasse, cdVontade, conjurador, circuloMax, qtdMagias, magiasForaPermitidas,
-      habilidades, poderes, vagasNivel, contextoNoNivel, equipamento: eq, carga, limiteCarga, sobrecarregado, limiteVestidos, vestidos: doItens.vestidos,
+      habilidades, poderes, vagasNivel, contextoNoNivel, equipamento: eq, carga, limiteCarga, limiteCargaDet, cargaQuarto: quarto ? quarto.fonte.nome : null, sobrecarregado, limiteVestidos, vestidos: doItens.vestidos,
       itensComEfeito: eq.itens.filter((i) => i.usavel && (i.relatorio || (i.notas || []).length)),
       qtdInt, avisos, pendencias,
     };
