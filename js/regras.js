@@ -115,6 +115,10 @@
       case 'especializacao-em-arma': return [{ t: 'armaBonus', arma: param, ataque: 0, dano: 2 }];
       case 'especialista-em-armadura': return [{ t: 'defesa', v: 1, armadura: param }, { t: 'rd', v: 1, armadura: param }];
       case 'truque-magico': return [{ t: 'magia', id: param, atr: 'int' }];
+      // Animais Totêmicos (LB p. 28): a magia do animal, atributo-chave Sabedoria
+      case 'totem-espiritual': { const t = D().totens[param]; return t ? [{ t: 'magia', id: t.magia, atr: 'sab', nota: t.nota }] : []; }
+      // Foco em Magia (LB p. 93): –1 PM na magia escolhida, cumulativo com outras reduções
+      case 'foco-em-magia': return param ? [{ t: 'custoMagias', v: 1, magia: param, cumulativo: true }] : [];
       case 'educacao-privilegiada': return (Array.isArray(param) ? param : []).filter(Boolean).map((p) => ({ t: 'treino', p, escolhida: true }));
       default: return [];
     }
@@ -258,6 +262,7 @@
     if (tipo === 'arma' || tipo === 'armadura') return (d.catalogo[v] || {}).nome || v;
     if (tipo === 'magia' || tipo === 'magiaArcana1') return (d.magias[v] || {}).nome || v;
     if (tipo === 'atributo') return NOME_ATR[v] || v;
+    if (tipo === 'totem') return (d.totens[v] || {}).nome || v;
     if (tipo === 'periciasClasse') return (Array.isArray(v) ? v : [v]).filter(Boolean).map(nomePericia).join(' e ');
     return v;
   }
@@ -972,6 +977,7 @@
     const cdBase = 10 + Math.floor(nivel / 2);
     const cdArcana = somar('cdArcana');
     const cdFortalecida = tem('cdMagiaFortalecida') ? (circuloMax >= 4 ? 2 : 1) : 0;
+    const cdTodas = somar('cdMagias');
     const tradicao = fontes.find((f) => f.tipo === 'tradicao');
     // efeitos de magia vindos de uma classe valem para ela; os outros, para a primeira classe que lança magias
     const daConjuracao = (t, cj, i) => efeitos.filter((e) => e.t === t && (e.fonte.classeId ? e.fonte.classeId === cj.classe.id : i === 0)).reduce((s, e) => s + (e.v || 0), 0);
@@ -980,11 +986,24 @@
       cj.lista = listaDeMagiasDaClasse(estado, c, cj.circuloMax);
       cj.qtd = magiasDaClasseNoNivel(c, cj.nivel) + (c.id === 'mago' && tradicao && tradicao.tradicao.magiasExtras ? tradicao.tradicao.magiasExtras : 0) + daConjuracao('magiasExtras', cj, i);
       cj.foraPermitidas = daConjuracao('magiasForaLista', cj, i);
-      cj.cd = cdBase + atributos[cj.atr] + (c.magias.tipo === 'arcana' ? cdArcana : 0) + cdFortalecida;
+      cj.cd = cdBase + atributos[cj.atr] + (c.magias.tipo === 'arcana' ? cdArcana : 0) + cdFortalecida + cdTodas;
+      // de onde vem cada parte da CD e do limite, para a ficha explicar a conta
+      const nomeDe = (t) => { const e = efeitos.find((x) => x.t === t); return e ? e.fonte.nome : t; };
+      cj.cdDet = [{ de: ABREV[cj.atr], v: atributos[cj.atr] }];
+      if (c.magias.tipo === 'arcana') efeitos.filter((e) => e.t === 'cdArcana').forEach((e) => cj.cdDet.push({ de: e.fonte.nome, v: e.v }));
+      if (cdFortalecida) cj.cdDet.push({ de: nomeDe('cdMagiaFortalecida'), v: cdFortalecida });
+      efeitos.filter((e) => e.t === 'cdMagias').forEach((e) => cj.cdDet.push({ de: e.fonte.nome, v: e.v }));
       cj.limitePM = cj.nivel;
+      cj.limiteDet = [];
+      // Magia Ilimitada (LB p. 93): soma o atributo-chave no limite de PM por magia
+      if (tem('limitePMAtr')) { cj.limitePM = Math.max(1, cj.limitePM + atributos[cj.atr]); cj.limiteDet.push({ de: `${ABREV[cj.atr]} (${nomeDe('limitePMAtr')})`, v: atributos[cj.atr] }); }
       // esotérico empunhado: o melhor para esta classe soma na CD e no limite de PM das magias (LB p. 116)
       cj.esoterico = melhorEsoterico(eq.itens, c);
-      if (cj.esoterico) { cj.cd += cj.esoterico.cd; cj.limitePM += cj.esoterico.limite; }
+      if (cj.esoterico) {
+        cj.cd += cj.esoterico.cd; cj.limitePM += cj.esoterico.limite;
+        if (cj.esoterico.cd) cj.cdDet.push({ de: cj.esoterico.nome.toLowerCase(), v: cj.esoterico.cd });
+        if (cj.esoterico.limite) cj.limiteDet.push({ de: cj.esoterico.nome.toLowerCase(), v: cj.esoterico.limite });
+      }
       cj.escolhidas = magiasEscolhidasDe(estado, c.id).filter((id) => d.magias[id]);
       const quando = prog.multiclasse ? `com ${cj.nivel} níve${cj.nivel > 1 ? 'is' : 'l'} de ${c.nome.toLowerCase()}` : `no ${nivel}º nível`;
       const deQuem = conjuracoes.length > 1 ? ` de ${c.nome.toLowerCase()}` : '';
@@ -1014,14 +1033,51 @@
     const cj0 = conjuracoes[0] || null;
     const qtdMagias = cj0 ? cj0.qtd : 0;
     const magiasForaPermitidas = cj0 ? cj0.foraPermitidas : somar('magiasForaLista');
+    const magiaBizarraDupla = new Set();
     efeitos.filter((e) => e.t === 'magia').forEach((e) => {
       const m = d.magias[e.id];
       if (!m) return;
-      if (magiasConhecidas.find((x) => x.id === e.id)) avisos.push(`${m.nome} já vem de ${e.fonte.nome}; troque essa escolha de magia de classe.`);
+      if (magiasConhecidas.find((x) => x.id === e.id)) {
+        if (e.fonte.chave && e.fonte.chave.includes('magia-bizarra')) { magiaBizarraDupla.add(e.id); return; }
+        avisos.push(`${m.nome} já vem de ${e.fonte.nome}; troque essa escolha de magia de classe.`);
+      }
       const arcanaFonte = /arcana/.test((e.fonte.escolhas.find((x) => x.tipo === 'magia') || {}).tipoMagia || '') || e.fonte.chave.startsWith('mutacao') || (e.fonte.poder && e.fonte.poder.id === 'truque-magico');
-      magiasConhecidas.push({ id: e.id, nome: m.nome, circulo: m.circulo || 1, custo: CUSTO_CIRCULO[m.circulo || 1], atributo: e.atr, cd: cdBase + atributos[e.atr] + (arcanaFonte ? cdArcana : 0), de: e.fonte.nome, magia: m, concedida: true });
+      magiasConhecidas.push({ id: e.id, nome: m.nome, circulo: m.circulo || 1, custo: CUSTO_CIRCULO[m.circulo || 1], atributo: e.atr, cd: cdBase + atributos[e.atr] + (arcanaFonte ? cdArcana : 0) + cdFortalecida + cdTodas, de: e.fonte.nome, magia: m, concedida: true, nota: e.nota || null });
     });
     const cdVontade = efeitos.find((e) => e.t === 'cdVontadeAtr');
+    // servo abissal (Tradição Abissal, segredo aprimorado no 5º nível de mago, LB p. 55): –1 PM nas magias
+    const cjMago = conjuracoes.find((x) => x.classe.id === 'mago');
+    const servoAbissal = tradicao && tradicao.tradicao.id === 'abissal' && cjMago && cjMago.nivel >= 5;
+    const reducoes = efeitos.filter((e) => e.t === 'custoMagias');
+    /** CD e custo de uma magia para este personagem: Santo Otto soma Car nas magias de Vontade (LB p. 44),
+     *  reduções de custo não acumulam, salvo as que dizem que sim, e nada custa menos de 1 PM (LB p. 183). */
+    function ajusteDaMagia(m, atr) {
+      const notas = [];
+      let cd = 0;
+      if (cdVontade && /vontade/i.test(m.resistencia || '') && atr !== cdVontade.a) {
+        cd += atributos[cdVontade.a];
+        notas.push(`${sinal(atributos[cdVontade.a])} ${ABREV[cdVontade.a]} na CD (${cdVontade.fonte.nome}, resistência de Vontade)`);
+      }
+      const base = CUSTO_CIRCULO[m.circulo || 1];
+      const valem = reducoes.filter((r) => (!r.escolas || r.escolas.includes(m.escola)) && (!r.magia || r.magia === m.id));
+      const naoCumul = valem.filter((r) => !r.cumulativo);
+      if (servoAbissal) naoCumul.push({ v: 1, fonte: { nome: 'servo abissal' } });
+      if (magiaBizarraDupla.has(m.id)) naoCumul.push({ v: 1, fonte: { nome: 'Magia Bizarra, aprendida de novo' } });
+      const maior = naoCumul.reduce((x, r) => (!x || r.v > x.v ? r : x), null);
+      const cumul = valem.filter((r) => r.cumulativo);
+      const reducao = (maior ? maior.v : 0) + cumul.reduce((t, r) => t + r.v, 0);
+      const custo = Math.max(1, base - reducao);
+      if (reducao && custo < base) notas.push(`custa ${custo} PM em vez de ${base} (${[maior, ...cumul].filter(Boolean).map((r) => r.fonte.nome).join(' e ')})`);
+      else if (reducao) notas.push(`–${reducao} PM (${[maior, ...cumul].filter(Boolean).map((r) => r.fonte.nome).join(' e ')}) só ao usar aprimoramentos: nada custa menos de 1 PM`);
+      return { cd, custo, notas };
+    }
+    magiasConhecidas.forEach((mg) => {
+      const a = ajusteDaMagia(mg.magia, mg.atributo);
+      mg.cd += a.cd;
+      mg.cdExtra = a.cd;
+      mg.custo = a.custo;
+      mg.ajustes = a.notas.concat(mg.nota ? [mg.nota] : []);
+    });
     const cdMagiasClasse = cj0 ? cj0.cd : null;
 
     // poderes escolhidos: pré-requisitos conferidos no nível em que cada um foi escolhido
@@ -1153,7 +1209,7 @@
       fontes, efeitos, treinadas, treinoBonus: treinoV, pericias: linhasPericia, pericia,
       pv, pvDet, pm, pmDet, limitePM: nivel, defesa, deslocamento, tamanho, sentidos, rd, rdDet,
       prof, proficiencias: [...prof].map((p) => PROFICIENCIAS[p] || (d.catalogo[p] || {}).nome || p),
-      ataques, magias: magiasConhecidas, atrMagia, cdBase, cdMagiasClasse, cdVontade, conjurador, circuloMax, qtdMagias, magiasForaPermitidas,
+      ataques, magias: magiasConhecidas, ajusteDaMagia, atrMagia, cdBase, cdMagiasClasse, cdVontade, conjurador, circuloMax, qtdMagias, magiasForaPermitidas,
       habilidades, poderes, vagasNivel, contextoNoNivel, equipamento: eq, carga, limiteCarga, sobrecarregado, limiteVestidos, vestidos: doItens.vestidos,
       itensComEfeito: eq.itens.filter((i) => i.usavel && (i.relatorio || (i.notas || []).length)),
       qtdInt, avisos, pendencias,

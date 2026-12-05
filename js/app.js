@@ -740,6 +740,7 @@
     if (t === 'arma') opcoes = D.armas.filter((a) => a.proficiencia).slice().sort(porNome).map((a) => [a.id, a.nome]);
     if (t === 'armadura') opcoes = D.armaduras.filter((a) => a.categoria === 'armadura').slice().sort(porNome).map((a) => [a.id, a.nome]);
     if (t === 'magia') opcoes = ficha.magias.map((m) => [m.id, m.nome]);
+    if (t === 'totem') opcoes = Object.entries(D.totens).map(([k, x]) => [k, `${x.nome}: ${D.magias[x.magia].nome}`]);
     if (t === 'magiaArcana1') opcoes = Object.values(D.magias).filter((m) => (m.circulo || 1) === 1 && /arcana/.test(m.tipo || '') && (comDB() || m.fonte !== 'DB')).sort(porNome).map((m) => [m.id, m.nome]);
     if (t === 'atributo') {
       // Aumento de Atributo: uma vez por patamar para o mesmo atributo (texto do poder)
@@ -958,7 +959,7 @@
   function passoMagias() {
     if (!ficha.classe) return moldura('magias', 'Magias', '', vazio('Escolha a classe primeiro', 'Bardos, clérigos, druidas e magos lançam magias.', irBtn('classe')));
     const concedidas = ficha.magias.filter((m) => m.concedida);
-    const blocoConcedidas = concedidas.length ? `<h2 class="secao">Magias concedidas</h2><div class="lista-itens">${concedidas.map((m) => `<div class="it"><div class="it-linha" style="grid-template-columns:1fr auto"><span><span class="titulo">${esc(m.nome)}</span> <span class="meta">de ${esc(m.de)} · ${R.ABREV[m.atributo]}</span></span><span class="num">${m.custo} PM · CD ${m.cd}</span></div><details data-id="mc-${m.id}"><summary style="padding-left:14px">ler magia</summary><div class="texto-regra" style="padding-left:14px">${textoMagia(m.magia)}</div></details></div>`).join('')}</div>` : '';
+    const blocoConcedidas = concedidas.length ? `<h2 class="secao">Magias concedidas</h2><div class="lista-itens">${concedidas.map((m) => `<div class="it"><div class="it-linha" style="grid-template-columns:1fr auto"><span><span class="titulo">${esc(m.nome)}</span> <span class="meta">de ${esc(m.de)} · ${R.ABREV[m.atributo]}</span></span><span class="num">${m.custo} PM · CD ${m.cd}</span></div>${(m.ajustes || []).length ? `<p class="pag ajustes-magia">${esc(m.ajustes.join('; '))}</p>` : ''}<details data-id="mc-${m.id}"><summary style="padding-left:14px">ler magia</summary><div class="texto-regra" style="padding-left:14px">${textoMagia(m.magia)}</div></details></div>`).join('')}</div>` : '';
     const conjs = ficha.conjuracoes;
     if (!conjs.length) return moldura('magias', 'Magias', '', vazio(ficha.multiclasse ? 'Suas classes não lançam magias' : 'Sua classe não lança magias', 'Algumas raças e origens concedem magias (cambionte, aberrante com Magia Bizarra, Receptáculo); elas aparecem aqui.') + blocoConcedidas);
     // multiclasse com duas classes que lançam magias: uma aba por classe, cada uma com sua lista
@@ -986,12 +987,23 @@
     const naAba = (k) => sel.filter((id) => (k === 'fora' ? fora.includes(id) : lista.ids.includes(id) && circ(D.magias[id]) === k)).length;
     const abas = max > 1 || permitidasFora ? `<div class="segmentos abas-circulo" role="tablist" aria-label="Círculos">${Array.from({ length: max }, (_, i) => i + 1).map((k) => `<button role="tab" data-acao="circulo" data-v="${k}" aria-pressed="${ativo === k}" aria-selected="${ativo === k}" data-foco="ci-${k}">${k}º círculo${naAba(k) ? ` <small>${naAba(k)}</small>` : ''}</button>`).join('')}${permitidasFora ? `<button role="tab" data-acao="circulo" data-v="fora" aria-pressed="${ativo === 'fora'}" aria-selected="${ativo === 'fora'}" data-foco="ci-fora">Outras listas <small>${fora.length}/${permitidasFora}</small></button>` : ''}</div>` : '';
     const doC = `data-classe="${c.id}"`;
+    // custo com reduções (Santa Crysnia, Força da Natureza, Foco em Magia…) e CD própria (Santo Otto)
+    const custoCd = (m) => {
+      const aj = ficha.ajusteDaMagia(m, atr);
+      const base = R.CUSTO_CIRCULO[circ(m)];
+      return `${aj.custo < base ? `${aj.custo} PM em vez de ${base}` : `${base} PM`}${aj.cd ? ` · CD ${cj.cd + aj.cd} (Vontade ${sinal(aj.cd)})` : ''} · `;
+    };
     const escolhidas = sel.length ? `<div class="chips escolhidas">${sel.map((id) => { const m = D.magias[id]; return `<button class="chip" data-acao="magia" data-id="${id}" ${doC} aria-pressed="true" title="Tirar ${esc(m.nome)}" data-foco="me-${c.id}-${id}">${ic('check')}${esc(m.nome)} <small>${circ(m)}º</small></button>`; }).join('')}</div>` : '';
     const e = cj.esoterico;
-    const eso = e ? { cd: e.cd ? ` + ${e.cd} do esotérico` : '', lim: e.limite ? ` + ${e.limite} do esotérico` : '', frase: ` Esotérico em uso: ${esc(e.nome)} (LB p. 116).` } : { cd: '', lim: '', frase: '' };
+    const extras = (det) => det.map((x) => `, ${sinal(x.v)} de ${esc(x.de)}`).join('');
+    const otto = ficha.cdVontade && ficha.cdVontade.a !== atr ? ficha.atributos[ficha.cdVontade.a] : null;
+    const eso = {
+      cd: extras(cj.cdDet.slice(1)), lim: extras(cj.limiteDet),
+      frase: (e ? ` Esotérico em uso: ${esc(e.nome)} (LB p. 116).` : '') + (otto !== null ? ` Magias com resistência de Vontade: CD ${cj.cd + otto} (${sinal(otto)} de ${R.ABREV[ficha.cdVontade.a]}, ${esc(ficha.cdVontade.fonte.nome)}, LB p. 44).` : ''),
+    };
     const intro = ficha.multiclasse
       ? `Com ${cj.nivel} níve${cj.nivel > 1 ? 'is' : 'l'} de ${esc(c.nome.toLowerCase())} você conhece ${qtd} magias da lista ${esc(nomeLista)} e lança até o ${max}º círculo (${custos}). CD ${cj.cd} (10 + metade do nível de personagem + ${R.ABREV[atr]}${eso.cd}); no máximo ${cj.limitePM} PM por magia, o seu nível de ${esc(c.nome.toLowerCase())}${eso.lim} (LB p. 181).${eso.frase}`
-      : `No ${n}º nível você conhece ${qtd} magias da lista ${esc(nomeLista)} e lança até o ${max}º círculo (${custos}). CD ${cj.cd} (10 + metade do nível + ${R.ABREV[atr]}${eso.cd}); no máximo ${cj.limitePM} PM por magia${eso.lim}.${eso.frase}`;
+      : `No ${n}º nível você conhece ${qtd} magias da lista ${esc(nomeLista)} e lança até o ${max}º círculo (${custos}). CD ${cj.cd} (10 + metade do nível + ${R.ABREV[atr]}${eso.cd}); no máximo ${cj.limitePM} PM por magia${cj.limiteDet.length ? ` (nível ${n}${eso.lim})` : ''}.${eso.frase}`;
     return moldura('magias', 'Magias', intro,
       `${abasClasse}
       ${c.id === 'mago' && ficha.tradicao && ficha.tradicao.id === 'elemental' && !elemento ? `<div class="nota pendente">${ic('info')}<div>Escolha o tipo de dano da Tradição Elemental no passo Classe: você não aprende magias de dano dos outros tipos (LB p. 55). ${irBtn('classe')}</div></div>` : ''}
@@ -1008,7 +1020,7 @@
         if (outra) motivo = 'já aprendida como ' + outra.classe.nome.toLowerCase();
         const cheio = !on && (sel.length >= qtd || (ativo === 'fora' && fora.length >= permitidasFora));
         return `<div class="it ${on ? 'marcado' : ''} ${motivo ? 'bloqueado' : ''}"><div class="it-linha"><button class="marcador" data-acao="magia" data-id="${m.id}" ${doC} aria-pressed="${on}" ${(cheio || motivo) && !on ? 'disabled' : ''} aria-label="${esc(m.nome)}" data-foco="mg-${c.id}-${m.id}">${ic('check')}</button>
-          <span><span class="titulo">${esc(m.nome)}</span> ${fonteTag(m.fonte)} <span class="meta">${ativo === 'fora' ? circ(m) + 'º círculo · ' : ''}${R.CUSTO_CIRCULO[circ(m)]} PM · ${esc(resumoMagia(m))}</span></span>${motivo ? `<span class="prereq nao">${esc(motivo)}</span>` : '<span></span>'}</div>
+          <span><span class="titulo">${esc(m.nome)}</span> ${fonteTag(m.fonte)} <span class="meta">${ativo === 'fora' ? circ(m) + 'º círculo · ' : ''}${custoCd(m)}${esc(resumoMagia(m))}</span></span>${motivo ? `<span class="prereq nao">${esc(motivo)}</span>` : '<span></span>'}</div>
           <details data-id="mg-${m.id}"><summary>ler magia</summary><div class="texto-regra">${textoMagia(m)}</div></details></div>`;
       }).join('') || '<p class="dica" style="padding:12px 14px">Nenhuma magia aqui.</p>'}</div>${blocoConcedidas}`);
   }
@@ -1078,14 +1090,16 @@
             <tr><td>Defesa</td><td class="n total">${f.defesa.total}</td><td class="pag">10${f.defesa.atributo ? ` + ${R.ABREV[f.defesa.atributo]} ${f.defesa.valorAtributo}` : ''}${f.defesa.armadura ? ` + armadura ${f.defesa.armadura}` : ''}${f.defesa.escudo ? ` + escudo ${f.defesa.escudo}` : ''}${f.defesa.detalhes.length ? ' + ' + esc(det(f.defesa.detalhes)) : ''}</td></tr>
             <tr><td>Deslocamento</td><td class="n total">${f.deslocamento}m</td><td class="pag">${esc(f.tamanho)}${f.sentidos.length ? ' · ' + esc(f.sentidos.join(', ')) : ''}</td></tr>
             ${f.rd ? `<tr><td>Redução de dano</td><td class="n total">${f.rd}</td><td class="pag">${esc(f.rdDet.map((x) => x.de + ' ' + x.v).join(', '))}</td></tr>` : ''}
-            ${f.conjuracoes.map((cj) => `<tr><td>CD de magia${f.conjuracoes.length > 1 ? ` <span class="pag">(${esc(cj.classe.nome.toLowerCase())})</span>` : ''}</td><td class="n total">${cj.cd}</td><td class="pag">10 + metade do nível ${Math.floor(f.nivel / 2)} + ${R.ABREV[cj.atr]} ${f.atributos[cj.atr]}${cj.esoterico && cj.esoterico.cd ? ` + ${cj.esoterico.cd} (${esc(cj.esoterico.nome.toLowerCase())})` : ''}${cj.esoterico && cj.esoterico.limite ? ` · limite de PM ${cj.limitePM} (+${cj.esoterico.limite})` : ''}</td></tr>`).join('')}
+            ${f.conjuracoes.map((cj) => `<tr><td>CD de magia${f.conjuracoes.length > 1 ? ` <span class="pag">(${esc(cj.classe.nome.toLowerCase())})</span>` : ''}</td><td class="n total">${cj.cd}</td><td class="pag">10 + metade do nível ${Math.floor(f.nivel / 2)} ${cj.cdDet.map((x) => `${x.v < 0 ? '–' : '+'} ${esc(x.de)} ${Math.abs(x.v)}`).join(' ')}</td></tr>`
+              + (f.cdVontade && f.cdVontade.a !== cj.atr && f.magias.some((m) => m.classeId === cj.classe.id && m.cdExtra) ? `<tr><td>CD de magia de Vontade</td><td class="n total">${cj.cd + f.atributos[f.cdVontade.a]}</td><td class="pag">${sinal(f.atributos[f.cdVontade.a])} de ${R.ABREV[f.cdVontade.a]} (${esc(f.cdVontade.fonte.nome)}, LB p. 44)</td></tr>` : '')
+              + (cj.limitePM !== cj.nivel ? `<tr><td>Limite de PM nas magias${f.conjuracoes.length > 1 ? ` <span class="pag">(${esc(cj.classe.nome.toLowerCase())})</span>` : ''}</td><td class="n total">${cj.limitePM}</td><td class="pag">nível ${cj.nivel} ${cj.limiteDet.map((x) => `${x.v < 0 ? '–' : '+'} ${esc(x.de)} ${Math.abs(x.v)}`).join(' ')}</td></tr>` : '')).join('')}
             <tr><td>Limite de PM</td><td class="n total">${f.limitePM}</td><td class="pag">${f.multiclasse ? `o nível de personagem; habilidades e magias de classe usam o nível nela: ${esc(f.classes.map((x) => x.classe.nome.toLowerCase() + ' ' + x.nivel).join(', '))} (LB p. 181)` : 'por habilidade ou magia (o nível)'}</td></tr>
           </tbody></table></section>
         <section><h3>Ataques</h3>${f.ataques.length ? `<table class="tabela"><thead><tr><th>Arma</th><th class="n">Teste</th><th>Dano</th><th>Crítico</th></tr></thead><tbody>${f.ataques.map((a) => `<tr><td>${esc(a.nome)}${a.notas.length ? `<div class="pag">${esc(a.notas.join('; '))}</div>` : ''}</td><td class="n total">${esc(a.testeTexto)}</td><td>${esc(a.dano)}</td><td>${esc(a.critico)}</td></tr>`).join('')}</tbody></table>` : '<p class="dica">Nenhuma arma ainda.</p>'}
           <h3 style="margin-top:16px">Proficiências</h3><p class="regra" style="margin:0">Armas simples, armaduras leves${f.proficiencias.length ? ', ' + esc(f.proficiencias.join(', ').toLowerCase()) : ''}.</p></section>
         <section><h3>Perícias</h3><table class="tabela"><tbody>${f.pericias.filter((p) => (p.treinada || p.outros > 0) && p.utilizavel).map((p) => `<tr><td>${esc(p.nome)}${p.treinada ? '' : ' <span class="pag">(não treinada)</span>'}</td><td class="n total">${sinal(p.total)}</td></tr>`).join('') || '<tr><td class="dica">Nenhuma treinada ainda.</td></tr>'}</tbody></table><p class="pag" style="margin-top:6px">As outras ficam na ficha com o bônus do atributo.</p></section>
         <section><h3>Habilidades e poderes</h3><ul class="simples">${f.habilidades.map((h) => `<li><strong>${esc(h.tipo === 'santo' ? 'Poder concedido (' + h.nome + ')' : h.nome)}</strong>${nivelDaFonte(h) ? ` <span class="tag-nivel">${esc(nivelDaFonte(h))}</span>` : ''}${h.resumo ? ': ' + esc(h.resumo) : ''}</li>`).join('') || '<li class="dica">Nada ainda.</li>'}</ul>
-          ${f.magias.length ? `<h3 style="margin-top:16px">Magias</h3>${[1, 2, 3, 4, 5].filter((k) => f.magias.some((m) => m.circulo === k)).map((k) => `<h4 class="circulo-tit">${k}º círculo · ${R.CUSTO_CIRCULO[k]} PM</h4><ul class="simples">${f.magias.filter((m) => m.circulo === k).map((m) => `<li><strong>${esc(m.nome)}</strong> · CD ${m.cd}${m.concedida ? ` <span class="pag">(${esc(m.de)})</span>` : ''}</li>`).join('')}</ul>`).join('')}` : ''}</section>
+          ${f.magias.length ? `<h3 style="margin-top:16px">Magias</h3>${[1, 2, 3, 4, 5].filter((k) => f.magias.some((m) => m.circulo === k)).map((k) => `<h4 class="circulo-tit">${k}º círculo · ${R.CUSTO_CIRCULO[k]} PM</h4><ul class="simples">${f.magias.filter((m) => m.circulo === k).map((m) => `<li><strong>${esc(m.nome)}</strong> · CD ${m.cd}${m.custo < R.CUSTO_CIRCULO[k] ? ` · ${m.custo} PM` : ''}${m.concedida ? ` <span class="pag">(${esc(m.de)})</span>` : ''}${(m.ajustes || []).length ? `<span class="pag"> · ${esc(m.ajustes.join('; '))}</span>` : ''}</li>`).join('')}</ul>`).join('')}` : ''}</section>
         <section class="largo"><h3>Equipamento</h3><p class="regra" style="margin:0">${esc(f.equipamento.itens.map((i) => i.nome + (i.qtd > 1 ? ' ×' + i.qtd : '')).join(', ') || '—')}</p><p class="pag" style="margin:6px 0 0">${pp(f.equipamento.dinheiro)} · carga ${dec(f.carga)}/${f.limiteCarga} · itens vestidos ${f.vestidos}/${f.limiteVestidos}</p>${blocoItensResumo(f)}</section>
       </div>`);
   }
@@ -1146,9 +1160,10 @@
     const rolagem = elPainel.firstElementChild ? elPainel.firstElementChild.scrollTop : 0;
     const MAX_MAGIAS = 6;
     const sec = [
-      ['Limite PM', n, f.multiclasse ? `Máximo de PM por uso: ${n} (nível de personagem); habilidades e magias de classe usam o nível nela (${f.classes.map((x) => x.classe.nome.toLowerCase() + ' ' + x.nivel).join(', ')})` : 'Máximo de PM numa habilidade ou magia'],
+      ['Limite PM', n + (f.conjuracoes.length === 1 && f.conjuracoes[0].limitePM !== n ? ` · magias ${f.conjuracoes[0].limitePM}` : ''), f.multiclasse ? `Máximo de PM por uso: ${n} (nível de personagem); habilidades e magias de classe usam o nível nela (${f.classes.map((x) => x.classe.nome.toLowerCase() + ' ' + x.nivel).join(', ')})` : 'Máximo de PM numa habilidade ou magia'],
       f.rd ? ['RD', f.rd, 'Redução de dano: ' + f.rdDet.map((x) => x.de + ' ' + x.v).join(', ')] : null,
       f.conjuracoes.length ? ['CD magia', [...new Set(f.conjuracoes.map((x) => x.cd))].join('/'), 'CD das magias de classe' + (f.conjuracoes.length > 1 ? ': ' + f.conjuracoes.map((x) => `${x.classe.nome.toLowerCase()} ${x.cd}`).join(', ') : '')] : null,
+      f.magias.some((m) => m.cdExtra) ? ['CD Vontade', [...new Set(f.magias.filter((m) => m.cdExtra).map((m) => m.cd))].join('/'), `CD das magias com resistência de Vontade: ${sinal(f.atributos[f.cdVontade.a])} de ${R.ABREV[f.cdVontade.a]} (${f.cdVontade.fonte.nome})`] : null,
       f.conjurador ? ['Círculo', f.circuloMax + 'º', 'Maior círculo que você lança'] : null,
     ].filter(Boolean);
     elPainel.innerHTML = `<div class="painel-in">

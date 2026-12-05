@@ -189,9 +189,11 @@
     linhasProf.push(`Deslocamento ${ficha.deslocamento}m · ${ficha.tamanho}` + (ficha.rd ? ` · RD ${ficha.rd}` : ''));
     if (ficha.sentidos.length) linhasProf.push('Sentidos: ' + ficha.sentidos.join(', '));
     if (ficha.magias.length) {
-      const porAtr = [...new Set(ficha.magias.map((m) => m.cd + ' (' + R.ABREV[m.atributo] + ')'))];
+      const porAtr = [...new Set(ficha.magias.map((m) => (m.cd - (m.cdExtra || 0)) + ' (' + R.ABREV[m.atributo] + ')'))];
+      // Santo Otto: Car a mais nas magias de Vontade (LB p. 44)
+      if (ficha.cdVontade && ficha.magias.some((m) => m.cdExtra)) porAtr.push(`magias de Vontade ${ficha.atributos[ficha.cdVontade.a] >= 0 ? "+" : "–"}${Math.abs(ficha.atributos[ficha.cdVontade.a])} ${R.ABREV[ficha.cdVontade.a]}`);
       // limite de PM: nas magias de classe, o nível naquela classe (LB p. 181)
-      const limite = ficha.multiclasse && ficha.conjuracoes.length ? ficha.conjuracoes.map((c) => `${c.limitePM} PM (${c.classe.nome.toLowerCase()})`).join(', ') : `${ficha.limitePM} PM`;
+      const limite = ficha.multiclasse && ficha.conjuracoes.length ? ficha.conjuracoes.map((c) => `${c.limitePM} PM (${c.classe.nome.toLowerCase()})`).join(', ') : `${ficha.conjuracoes.length ? ficha.conjuracoes[0].limitePM : ficha.limitePM} PM`;
       linhasProf.push(`CD de magia ${porAtr.join(', ')} · limite ${limite}`);
     }
     linhasProf.push(`Itens vestidos: até ${ficha.limiteVestidos}`);

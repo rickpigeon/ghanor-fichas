@@ -40,6 +40,11 @@
  *   magiasExtras v     +v magias conhecidas
  *   magiasForaLista v  até v magias conhecidas podem vir de outras listas
  *   cdMagiaFortalecida +1 na CD das magias (+2 com 4º círculo)
+ *   cdMagias v         +v na CD de todas as magias (classe e concedidas)
+ *   custoMagias v      –v PM no custo das magias; com escolas: [..] só nessas escolas, com magia: id só nessa;
+ *                      cumulativo: true soma com as outras (Foco em Magia). Sem isso vale a maior redução
+ *                      e nada custa menos de 1 PM (LB p. 183)
+ *   limitePMAtr        soma o atributo-chave no limite de PM por magia (Magia Ilimitada)
  *
  * Condições que qualquer efeito pode ter (o motor descarta o efeito se não valer):
  *   semPesada: true    só sem armadura pesada
@@ -286,7 +291,7 @@
         magias: { desde: 1, resumo: magiasAte('de druida', 'Sab') },
         'caminho-dos-ermos': { desde: 2, resumo: 'Em terreno natural, ignora terreno difícil e a CD para rastreá-lo sobe +10' },
         'poder-de-druida': poderDe('druida'),
-        'forca-da-natureza': { desde: 20, resumo: 'Magias custam –2 PM e têm +2 na CD (dobra em terreno natural)' },
+        'forca-da-natureza': { desde: 20, resumo: 'Magias custam –2 PM e têm +2 na CD (dobra em terreno natural)', efeitos: [{ t: 'cdMagias', v: 2 }, { t: 'custoMagias', v: 2 }] },
       },
       nota: 'A Tabela 1-3 diz 5 PM por nível; a página da classe (p. 45) diz 3. O app usa 3.',
     },
@@ -375,7 +380,7 @@
   };
 
   const santos = {
-    'santa-crysnia': { resumo: 'Aprende Compreensão; abjuração e adivinhação custam –1 PM', efeitos: [{ t: 'magia', id: 'compreensao', atr: 'sab' }] },
+    'santa-crysnia': { resumo: 'Aprende Compreensão; abjuração e adivinhação custam –1 PM', efeitos: [{ t: 'magia', id: 'compreensao', atr: 'sab' }, { t: 'custoMagias', v: 1, escolas: ['Abjuração', 'Adivinhação'] }] },
     'santa-imuen': { resumo: 'Soma Sab em Furtividade; desprevenidos –2 contra suas magias divinas', efeitos: [{ t: 'somaAtrPericia', p: 'furtividade', a: 'sab' }], semArmaduraPesada: true },
     'santo-otto': { resumo: 'Soma Sab em Diplomacia; Car na CD de magias de Vontade', efeitos: [{ t: 'somaAtrPericia', p: 'diplomacia', a: 'sab' }, { t: 'cdVontadeAtr', a: 'car' }] },
     'sao-arnaldo': { resumo: 'Aprende Abençoar Alimentos; soma Car nas curas', efeitos: [{ t: 'magia', id: 'abencoar-alimentos', atr: 'sab' }], semCortePerfuracao: true },
@@ -440,6 +445,7 @@
 
   // Efeitos dos poderes gerais que mudam números da ficha (os demais ficam só no texto)
   const poderes = {
+    'magia-ilimitada': [{ t: 'limitePMAtr' }],
     esquiva: [{ t: 'defesa', v: 2 }, { t: 'pericia', p: 'reflexos', v: 2 }],
     vitalidade: [{ t: 'pvNivel', v: 1 }, { t: 'pericia', p: 'fortitude', v: 2 }],
     atletico: [{ t: 'pericia', p: 'atletismo', v: 2 }, { t: 'desloc', v: 3 }],
@@ -516,6 +522,7 @@
     'mestre-em-arma': { tipo: 'arma', rotulo: 'Arma' },
     'especialista-em-armadura': { tipo: 'armadura', rotulo: 'Armadura' },
     'truque-magico': { tipo: 'magiaArcana1', rotulo: 'Magia arcana de 1º círculo' },
+    'totem-espiritual': { tipo: 'totem', rotulo: 'Animal totêmico' },
     'educacao-privilegiada': { tipo: 'periciasClasse', quantidade: 2, rotulo: 'Duas perícias de nobre' },
   };
 
@@ -794,7 +801,21 @@
   const precoMortifice = 9000;
   const precoArcanium = (circulo) => (circulo <= 2 ? 30000 : circulo <= 4 ? 60000 : 90000);
 
+  // Animais totêmicos (quadro da LB p. 28): a magia de cada um, atributo-chave Sabedoria.
+  // A tartaruga dá "Armadura Arcana", nome que não existe em Ghanor; a magia equivalente é Armadura Mágica.
+  const totens = {
+    coruja: { nome: 'Coruja', magia: 'orientacao' },
+    corvo: { nome: 'Corvo', magia: 'visao-mistica' },
+    falcao: { nome: 'Falcão', magia: 'detectar-ameacas' },
+    grifo: { nome: 'Grifo', magia: 'primor-atletico' },
+    lobo: { nome: 'Lobo', magia: 'concentracao-de-combate' },
+    raposa: { nome: 'Raposa', magia: 'imagem-espelhada' },
+    tartaruga: { nome: 'Tartaruga', magia: 'armadura-magica', nota: 'o livro diz Armadura Arcana, que não existe em Ghanor' },
+    urso: { nome: 'Urso', magia: 'vitalidade-fantasma', nota: 'usa os aprimoramentos como um druida do seu nível' },
+  };
+
   G.mecanica = {
+    totens,
     racas, classes, santos, tradicoes, origens, poderes, poderesParametro, poderesClasse, poderesClasseParametro, dinheiroPorNivel, terrenos: TERRENOS, armas, arcos, kitInicial, armadurasIniciais,
     efeitosItens, itensMagicos, faixaMagico, melhorias, precoMelhorias, precoMortifice, precoArcanium,
   };

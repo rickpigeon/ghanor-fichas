@@ -469,5 +469,112 @@ caso('Itens já possuídos: valor e desconto no dinheiro', () => {
   igual('faixa de valor do item médio', f.equipamento.itens.find((i) => i.magico).valorTexto, 'item médio: 10.000 a 30.000 PP');
 });
 
+// ---------- CD e custo de cada magia ----------
+const magia = (f, id) => f.magias.find((m) => m.id === id);
+
+caso('Santo Otto: Car na CD das magias de Vontade (LB p. 44)', () => {
+  const e = R.estadoNovo();
+  e.atributos.base = { for: 0, des: 1, con: 1, int: 0, sab: 3, car: 2 }; // 1+1+4+2 = 8
+  e.raca = 'humano'; e.classe = 'clerigo'; e.origem = 'acolito';
+  e.escolhas['raca:atributos'] = ['for', 'des', 'con'];
+  e.escolhas['classe:santo'] = 'santo-otto';
+  e.magias = ['comando', 'bencao'];
+  let f = R.calcular(e);
+  igual('CD da classe: 10 + Sab 3', f.conjuracoes[0].cd, 13);
+  igual('Comando (Vontade anula): 13 + Car 2', magia(f, 'comando').cd, 15);
+  igual('Bênção (sem resistência): 13', magia(f, 'bencao').cd, 13);
+  igual('a nota diz de onde vem', magia(f, 'comando').ajustes[0], '+2 Car na CD (Santo Otto, resistência de Vontade)');
+  // clérigo 1 / bardo 1: a magia de bardo já usa Car, que não soma duas vezes (LB p. 183)
+  e.nivel = 2;
+  e.classeNoNivel = { 2: 'bardo' };
+  e.magiasDe = { bardo: ['enfeiticar'] };
+  f = R.calcular(e);
+  igual('clérigo: 10 + 1 + Sab 3 + Car 2', magia(f, 'comando').cd, 16);
+  igual('bardo: 10 + 1 + Car 2, sem Car de novo', magia(f, 'enfeiticar').cd, 13);
+});
+
+caso('Reduções de custo: Santa Crysnia e Foco em Magia (LB p. 44, 93 e 183)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 5;
+  e.atributos.base = { for: 0, des: 1, con: 1, int: 0, sab: 3, car: 2 };
+  e.raca = 'humano'; e.classe = 'clerigo'; e.origem = 'acolito';
+  e.escolhas['raca:atributos'] = ['for', 'des', 'con'];
+  e.escolhas['classe:santo'] = 'santa-crysnia';
+  e.magias = ['escudo-da-fe', 'dissipar-magia', 'oracao'];
+  let f = R.calcular(e);
+  igual('abjuração de 2º círculo: 3 – 1', magia(f, 'dissipar-magia').custo, 2);
+  igual('encantamento de 2º círculo: sem redução', magia(f, 'oracao').custo, 3);
+  igual('1º círculo continua 1 PM', magia(f, 'escudo-da-fe').custo, 1);
+  igual('a nota do 1º círculo fala dos aprimoramentos', /só ao usar aprimoramentos/.test(magia(f, 'escudo-da-fe').ajustes[0]), true);
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'geral', id: 'foco-em-magia', param: 'dissipar-magia' };
+  f = R.calcular(e);
+  igual('Foco em Magia acumula com a do santo: 3 – 1 – 1', magia(f, 'dissipar-magia').custo, 1);
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'geral', id: 'foco-em-magia', param: 'oracao' };
+  f = R.calcular(e);
+  igual('Foco em Magia sozinho: 3 – 1', magia(f, 'oracao').custo, 2);
+});
+
+caso('Druida no 20º nível: Força da Natureza (LB p. 46)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 20;
+  e.atributos.base = { for: 0, des: 1, con: 1, int: 0, sab: 3, car: 2 };
+  e.raca = 'humano'; e.classe = 'druida'; e.origem = 'acolito';
+  e.escolhas['raca:atributos'] = ['for', 'des', 'con'];
+  const um = D.listas.druida.circulos[1][0];
+  e.magias = ['chuva-acida', um];
+  const f = R.calcular(e);
+  igual('CD: 10 + 10 + Sab 3 + 2', f.conjuracoes[0].cd, 25);
+  igual('a conta mostra a Força da Natureza', f.conjuracoes[0].cdDet.some((x) => x.de === 'Força da Natureza' && x.v === 2), true);
+  igual('3º círculo: 6 – 2', magia(f, 'chuva-acida').custo, 4);
+  igual('1º círculo: nunca abaixo de 1', magia(f, um).custo, 1);
+});
+
+caso('Magia Ilimitada: o exemplo do livro (LB p. 93)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 5;
+  e.atributos.base = { for: 0, des: 1, con: 1, int: 3, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'mago'; e.origem = 'estudioso';
+  e.escolhas['raca:atributos'] = ['int', 'des', 'con'];
+  e.escolhas['classe:tradicao'] = 'erudita';
+  let f = R.calcular(e);
+  igual('sem o poder: o nível', f.conjuracoes[0].limitePM, 5);
+  e.escolhas[R.chaveVaga(2)] = { fonte: 'geral', id: 'magia-ilimitada' };
+  f = R.calcular(e);
+  igual('mago de 5º nível com Int 4: até 9 PM', f.conjuracoes[0].limitePM, 9);
+});
+
+caso('Fortalecimento Arcano vale também nas magias concedidas (LB p. 54 e 69)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 5;
+  e.atributos.base = { for: 0, des: 1, con: 1, int: 3, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'mago'; e.origem = 'receptaculo';
+  e.escolhas['raca:atributos'] = ['int', 'des', 'car'];
+  e.escolhas['classe:tradicao'] = 'erudita';
+  e.escolhas['origem:magia'] = { id: 'enfeiticar', atr: 'car' };
+  let f = R.calcular(e);
+  igual('Receptáculo sem o poder: 10 + 2 + Car 1', magia(f, 'enfeiticar').cd, 13);
+  e.escolhas[R.chaveVaga(5)] = { fonte: 'classe', id: 'fortalecimento-arcano' };
+  f = R.calcular(e);
+  igual('magia de classe: 10 + 2 + Int 4 + 1', f.conjuracoes[0].cd, 17);
+  igual('magia concedida também +1', magia(f, 'enfeiticar').cd, 14);
+});
+
+caso('Totem Espiritual: a magia do animal (LB p. 28)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 4;
+  e.atributos.base = { for: 3, des: 1, con: 2, int: 0, sab: 1, car: -1 }; // 4+1+2+1–1 = 7
+  e.raca = 'humano'; e.classe = 'barbaro'; e.origem = 'acolito';
+  e.escolhas['raca:atributos'] = ['for', 'con', 'sab'];
+  e.escolhas[R.chaveVaga(4)] = { fonte: 'classe', id: 'totem-espiritual', param: 'lobo' };
+  let f = R.calcular(e);
+  const m = magia(f, 'concentracao-de-combate');
+  igual('Lobo: Concentração de Combate', !!m, true);
+  igual('atributo-chave Sab, CD 10 + 2 + Sab 2', m && [m.atributo, m.cd], ['sab', 14]);
+  e.escolhas[R.chaveVaga(4)] = { fonte: 'classe', id: 'totem-espiritual', param: 'tartaruga' };
+  f = R.calcular(e);
+  igual('Tartaruga: Armadura Mágica (o livro diz Armadura Arcana)', !!magia(f, 'armadura-magica'), true);
+  igual('sem animal ainda: nenhuma magia', (() => { e.escolhas[R.chaveVaga(4)] = { fonte: 'classe', id: 'totem-espiritual' }; return R.calcular(e).magias.length; })(), 0);
+});
+
 console.log(`\n${total - falhas}/${total} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

@@ -130,13 +130,14 @@
   racas.forEach((r) => { r.habilidades.forEach((h) => (h.efeitos || []).forEach((e) => verMagia(e, 'raça ' + r.id))); (r.mutacoes || []).forEach((x) => (x.efeitos || []).forEach((e) => verMagia(e, 'mutação ' + x.id))); });
   santos.forEach((s) => s.efeitos.forEach((e) => verMagia(e, 'santo ' + s.id)));
   classes.forEach((c) => c.poderesClasse.forEach((p) => p.efeitos.forEach((e) => verMagia(e, 'poder ' + p.id))));
+  Object.entries(mec.totens).forEach(([k, x]) => { if (!magias[x.magia]) problemas.push(`totem ${k}: magia desconhecida "${x.magia}"`); });
 
   G.dados = {
     pericias, periciasPorId, magias, listas, armas, armaduras: ger.armaduras, itens: ger.itens, catalogo,
     racas, racasPorId: porId(racas), classes, classesPorId: porId(classes), origens, origensPorId: porId(origens),
     santos, santosPorId: porId(santos), tradicoes, tradicoesPorId: porId(tradicoes),
     poderes, poderesPorId: porId(poderes),
-    kitInicial: mec.kitInicial, armadurasIniciais: mec.armadurasIniciais, dinheiroPorNivel: mec.dinheiroPorNivel, terrenos: mec.terrenos,
+    totens: mec.totens, kitInicial: mec.kitInicial, armadurasIniciais: mec.armadurasIniciais, dinheiroPorNivel: mec.dinheiroPorNivel, terrenos: mec.terrenos,
     efeitosItens: mec.efeitosItens, itensMagicos, itensMagicosPorId: porId(itensMagicos), melhorias, melhoriasPorId: porId(melhorias),
     faixaMagico: mec.faixaMagico, precoMelhorias: mec.precoMelhorias, precoMortifice: mec.precoMortifice, precoArcanium: mec.precoArcanium,
     textoArcanium: ger.arcanium, textoSuperiores: ger.superiores,

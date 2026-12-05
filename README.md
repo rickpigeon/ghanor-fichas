@@ -29,6 +29,13 @@ Abra o `index.html` num navegador atual (testado no Edge). Não precisa instalar
   - vaga de poder de classe a partir do 2º nível naquela classe (o nível que abre uma classe nova não tem vaga), e pré-requisitos como "6º nível de ladino" contam só os níveis nessa classe;
   - magias separadas por classe, cada uma com sua lista, quantidade e círculo; o limite de PM de magias e habilidades de classe é o nível na classe (LB p. 181), e a CD usa o nível de personagem (LB p. 184). Um atributo de magia soma aos PM uma vez só, mesmo com duas classes que o usam;
   - na ficha em PDF, o campo Classe fica "Ladino 3 / Soldado 2" e o anexo traz uma seção por classe.
+- **Itens que o personagem já tem**, no fim do passo Equipamento: os 112 itens mágicos do livro básico (LB p. 278–287) e qualquer item do catálogo com melhorias (LB p. 122–125), além de vestuário, esotéricos e ferramentas. O app aplica:
+  - os efeitos na ficha: atributos (o Cinto do Gigante sobe a Força, e isso conta para pré-requisitos), perícias, Defesa, PV, PM, RD, deslocamento, CD e limite de PM de magia, ataque, dano, margem e multiplicador das armas;
+  - as melhorias com os pré-requisitos e exclusões da Tabela 3-8 (Pungente no lugar de Certeira, Atroz no lugar de Cruel, Magistral no lugar de Aprimorado), as de mortífice e o Arcanium (+2/+2 na arma, +2 na Defesa, +1 na CD do esotérico), até 4 por item;
+  - bônus de itens na mesma característica não se somam: vale o maior (LB p. 277). Penalidades se somam;
+  - só 4 itens vestidos dão benefício (LB p. 97); armadura e escudo não contam. Passou disso, o item avisa e para de valer até você desmarcar outro;
+  - uma magia recebe só um esotérico (LB p. 116): o app usa o melhor para cada classe conjuradora;
+  - preço de item superior pela Tabela 3-7 (300 / 3.000 / 9.000 / 18.000 PP pela quantidade de melhorias), descontado do dinheiro só se você marcar. Item mágico não tem preço fixo: o app mostra a faixa (menor, médio, maior).
 - **Dragão Brasil Especial Ghanor** (pode ser desligada no passo Início): raças cambionte e nefilim, tradição Primal, os santos Cyrilla, Lara, N e Ruff e as 7 magias novas.
 - Atributos por compra de pontos, por rolagem (4d6, descartando o menor, com a regra da soma mínima 6) ou por valores livres.
 
@@ -38,6 +45,7 @@ Abra o `index.html` num navegador atual (testado no Edge). Não precisa instalar
 - Companheiro animal, familiar, forma selvagem e outros poderes que criam fichas à parte entram só como texto.
 - Alguns efeitos são situacionais e entram na ficha só como texto, sem conta: Fúria, Foco em Perícia, Especialista do ladino e afins.
 - As duas perícias do Amnésico são "à escolha do mestre": o app deixa marcar, mas o mestre decide.
+- Poderes ativados de itens mágicos (gastar PM, uma vez por dia, lançar uma magia) e bônus que dependem da situação (contra frio, com o capuz no rosto, na 1ª rodada) entram como nota no cartão do item e como texto no anexo do PDF, sem conta. Os itens mágicos da Dragão Brasil ainda não estão na lista.
 
 ## Decisões sobre contradições do livro
 
@@ -50,6 +58,9 @@ O próprio livro se contradiz em alguns pontos. O app escolhe uma leitura e avis
 | Membro de Gangue: a tabela fala em +1 de dano; o texto, em ação extra | Usa o texto da origem |
 | Magias cujo círculo na lista difere do cabeçalho da magia (por exemplo, Mensagem Secreta) | Usa o círculo do cabeçalho |
 | Âncora Dimensional não tem descrição no livro | Mostra um aviso no lugar do texto |
+| Melhoria Polida: a Tabela 3-8 diz +2 na Defesa; o texto da melhoria, +5 na 1ª rodada com luz | Usa o texto, como nota (é situacional) |
+| Montanha-irmã: o texto fala em Defesa +15 no total; armadura completa (+10) com o bônus do item (+4) dá 14 | Usa 14 |
+| Totem Espiritual, tartaruga: dá a magia "Armadura Arcana", que não existe em Ghanor (é nome de Tormenta20) | Dá Armadura Mágica, a equivalente |
 
 ## Para quem mexe no código
 

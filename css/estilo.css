@@ -514,6 +514,8 @@ details.progressao[open] > summary { margin-bottom: 8px; }
 .circulo-tit { font: 700 14px/1.2 var(--fonte); color: var(--tinta-2); margin: 10px 0 4px; }
 .folha .tag-nivel { font-size: 11.5px; }
 
+.ajustes-magia { white-space: normal; margin: -4px 14px 8px; }
+
 /* ---------- itens que o personagem já tem ---------- */
 .slot.poss { scroll-margin-top: 84px; }
 .slot.poss > .slot-cab { justify-content: space-between; align-items: center; gap: 6px 14px; }
