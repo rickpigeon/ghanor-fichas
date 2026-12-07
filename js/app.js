@@ -218,7 +218,7 @@
     switch (e.tipo) {
       case 'atributos': {
         const val = v || [];
-        return `<h3>${esc(e.rotulo || 'Atributos')} ${contador(val.length, e.quantidade)}</h3>${chipsLista({ chave: e.chave, opcoes: opcoesAtr, max: e.quantidade, valor: val, bloqueio: (a) => ((e.excluir || []).includes(a) ? 'não pode' : null) })}`;
+        return `<h3>${esc(e.rotulo || 'Atributos')} ${contador(val.length, e.quantidade)}</h3>${chipsLista({ chave: e.chave, opcoes: opcoesAtr, max: e.quantidade, valor: val, bloqueio: (a) => ((e.excluir || []).includes(a) ? e.motivoExcluir || 'não pode' : null) })}`;
       }
       case 'pericias': {
         const val = v || [];
@@ -230,7 +230,7 @@
         return `<h3>${esc(e.rotulo)}</h3><div class="chips">${e.opcoes.map((o) => `<button class="chip" data-acao="escolha" data-chave="${e.chave}" data-v="${esc(o)}" aria-pressed="${v === o}" data-foco="${e.chave}|${esc(o)}">${v === o ? ic('check') : ''}${esc(o[0].toUpperCase() + o.slice(1))}</button>`).join('')}</div>`;
       case 'magia': {
         const val = v || {};
-        const lista = magiasDe(e.tipoMagia || 'qualquer');
+        const lista = magiasDe(e.tipoMagia || 'qualquer').filter((x) => !(e.excluirMagias || []).includes(x.id));
         const m = D.magias[val.id];
         const atrs = e.atributos || ['car'];
         return `<h3>${esc(e.rotulo)}</h3>
@@ -521,7 +521,7 @@
     if (ficha.raca && ficha.raca.id === 'meio-elfo') {
       const o2 = D.origensPorId[estado.escolhas['raca.longa-infancia:origem']];
       det += `<section class="detalhe sem-anim" style="margin-top:20px"><h2 style="font-size:22px">Longa Infância</h2><div class="sub">Meio-elfo: você recebe o benefício de uma segunda origem (mas não os itens).</div>
-        <label class="campo" style="max-width:360px"><span>Segunda origem</span><select data-mudar="origem2" data-foco="origem2"><option value="">Escolha…</option>${D.origens.slice().sort(porNome).filter((x) => x.id !== estado.origem).map((x) => `<option value="${x.id}" ${o2 && o2.id === x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>
+        <label class="campo" style="max-width:360px"><span>Segunda origem</span><select data-mudar="origem2" data-foco="origem2"><option value="">Escolha…</option>${D.origens.slice().sort(porNome).map((x) => `<option value="${x.id}" ${o2 && o2.id === x.id ? 'selected' : ''}>${esc(x.nome)}${x.id === estado.origem ? ' (repetir a principal)' : ''}</option>`).join('')}</select></label>
         ${o2 ? detalheOrigem(o2, 'origem2', true) : ''}</section>`;
     }
     return moldura('origem', 'Origem', 'Sua vida antes da aventura. O benefício e os itens entram na ficha automaticamente; aqui ficam só as escolhas que a origem pede.',
@@ -529,7 +529,8 @@
   }
   function detalheOrigem(o, chave, embutido) {
     const fonte = ficha.fontes.find((f) => f.chave === chave);
-    const aplicado = (o.efeitos || []).map(descreverEfeito).filter(Boolean);
+    const repetida = !!(fonte && fonte.repetida);
+    const aplicado = repetida ? [] : (o.efeitos || []).map(descreverEfeito).filter(Boolean);
     const escolhas = fonte ? fonte.escolhas.map((e) => controleEscolha(e, fonte)).join('') : '';
     const temItemEscolha = !embutido && o.itens.some((it) => it.escolha || it.alternativa || it.livre || it.dinheiro);
     const itensTxt = (G.gerado.origens[o.id] || {}).itens;
@@ -537,6 +538,7 @@
       <h3>Benefício</h3><div class="regra">${md(o.beneficio)}</div>
       ${!embutido && itensTxt ? `<h3>Itens</h3><div class="regra">${md(itensTxt)}</div>` : ''}
       ${aplicado.length ? `<div class="nota ok">${ic('check')}<div>Já aplicado na ficha: ${esc(aplicado.join('; '))}.</div></div>` : ''}
+      ${repetida ? `<div class="nota info">${ic('info')}<div>Origem repetida. A Longa Infância não proíbe escolher a mesma origem (LB p. 22), mas é a mesma habilidade: os bônus fixos já contam pela primeira vez e não acumulam (LB p. 183). ${fonte.escolhas.length ? 'Valem só as escolhas abaixo, que precisam ser diferentes das da primeira vez.' : 'Esta origem não tem escolhas, então a segunda vez não muda nada na ficha.'}</div></div>` : ''}
       ${o.nota ? `<div class="nota info">${ic('info')}<div>${esc(o.nota)}</div></div>` : ''}
       ${escolhas ? `<div class="escolhas-bloco">${escolhas}</div>` : ''}
       ${temItemEscolha ? `<div class="nota info">${ic('info')}<div>Os itens com escolha (arma, item livre, dinheiro) ficam no passo Equipamento. ${irBtn('equipamento')}</div></div>` : ''}`;
@@ -1355,7 +1357,6 @@
         s.origem = el.dataset.id;
         limparEscolhas(['origem:']);
         s.equipamento.origem = {};
-        if (s.escolhas['raca.longa-infancia:origem'] === el.dataset.id) { delete s.escolhas['raca.longa-infancia:origem']; limparEscolhas(['origem2:']); }
       });
     },
     santo: (el) => atualizar((s) => {

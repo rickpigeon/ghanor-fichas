@@ -43,7 +43,7 @@ Abra o `index.html` num navegador atual (testado no Edge). Não precisa instalar
 
 - As **distinções** da Dragão Brasil ainda não estão no app.
 - Companheiro animal, familiar, forma selvagem e outros poderes que criam fichas à parte entram só como texto.
-- Alguns efeitos são situacionais e entram na ficha só como texto, sem conta: Fúria, Foco em Perícia, Especialista do ladino e afins.
+- Alguns efeitos são situacionais e entram na ficha só como texto, sem conta: Fúria, Foco em Perícia, Especialista do ladino e afins. Ataque Preciso e Estilo de Uma Arma dependem de a outra mão estar vazia: aparecem como nota no ataque. O bônus do Estilo de Arremesso numa arma arremessável (adaga, lança, machadinha) também é nota, porque só vale quando ela é arremessada.
 - As duas perícias do Amnésico são "à escolha do mestre": o app deixa marcar, mas o mestre decide.
 - Poderes ativados de itens mágicos (gastar PM, uma vez por dia, lançar uma magia) e bônus que dependem da situação (contra frio, com o capuz no rosto, na 1ª rodada) entram como nota no cartão do item e como texto no anexo do PDF, sem conta. Os itens mágicos da Dragão Brasil ainda não estão na lista.
 
@@ -61,6 +61,7 @@ O próprio livro se contradiz em alguns pontos. O app escolhe uma leitura e avis
 | Melhoria Polida: a Tabela 3-8 diz +2 na Defesa; o texto da melhoria, +5 na 1ª rodada com luz | Usa o texto, como nota (é situacional) |
 | Montanha-irmã: o texto fala em Defesa +15 no total; armadura completa (+10) com o bônus do item (+4) dá 14 | Usa 14 |
 | Totem Espiritual, tartaruga: dá a magia "Armadura Arcana", que não existe em Ghanor (é nome de Tormenta20) | Dá Armadura Mágica, a equivalente |
+| Longa Infância (meio-elfo, p. 22): o texto não diz se a segunda origem pode ser a mesma da principal | Deixa repetir. A segunda vez é a mesma habilidade, então os bônus fixos não acumulam (p. 183): valem só as escolhas dela (outro poder, outra magia, outro atributo, outro Ofício). Sem escolhas, a ficha avisa que não muda nada |
 
 ## Para quem mexe no código
 

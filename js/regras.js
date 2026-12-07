@@ -197,7 +197,24 @@
     const origem = d.origensPorId[estado.origem];
     if (origem) add({ chave: 'origem', tipo: 'origem', nome: origem.nome, pagina: origem.pagina, livro: 'LB', resumo: origem.resumo, texto: origem.beneficio, efeitos: origem.efeitos, escolhas: comChave('origem', origem.escolhas), origem: true });
     const o2 = raca && raca.id === 'meio-elfo' ? d.origensPorId[E['raca.longa-infancia:origem']] : null;
-    if (o2) add({ chave: 'origem2', tipo: 'origem', nome: o2.nome + ' (Longa Infância)', pagina: o2.pagina, livro: 'LB', resumo: o2.resumo, texto: o2.beneficio, efeitos: o2.efeitos, escolhas: comChave('origem2', o2.escolhas), origem: true });
+    // Longa Infância pode repetir a origem principal: o livro não proíbe (LB p. 22). A cópia repetida é a mesma
+    // habilidade, então os bônus fixos não acumulam (LB p. 183); valem só as escolhas dela, que não podem
+    // repetir as da primeira cópia (outro poder, outra magia, outro atributo, outro Ofício).
+    const repetida = !!(o2 && origem && o2.id === origem.id);
+    if (o2 && !repetida) add({ chave: 'origem2', tipo: 'origem', nome: o2.nome + ' (Longa Infância)', pagina: o2.pagina, livro: 'LB', resumo: o2.resumo, texto: o2.beneficio, efeitos: o2.efeitos, escolhas: comChave('origem2', o2.escolhas), origem: true });
+    if (repetida) {
+      // escolha de opção que só serve a um item (o animal do Amigo dos Animais) não vale: a segunda origem não dá itens
+      const soDeItem = (e) => e.tipo === 'opcao' && (o2.itens || []).some((it) => it.deEscolha === e.id);
+      const escolhas2 = comChave('origem2', o2.escolhas).filter((e) => !soDeItem(e)).map((e) => {
+        const primeira = E[ch('origem', e.id)];
+        const rotulo = (e.rotulo || o2.nome) + ', 2ª vez (Longa Infância)';
+        if (e.tipo === 'atributos') return { ...e, rotulo, excluir: (e.excluir || []).concat(primeira || []), motivoExcluir: 'já na 1ª vez' };
+        if (e.tipo === 'magia') return { ...e, rotulo, excluirMagias: primeira && primeira.id ? [primeira.id] : [] };
+        return { ...e, rotulo };
+      });
+      const nota = 'Origem repetida pela Longa Infância: os bônus fixos já contam pela primeira vez e não acumulam (LB p. 183); valem só as escolhas desta segunda vez.';
+      add({ chave: 'origem2', tipo: 'origem', nome: o2.nome + ' (Longa Infância)', pagina: o2.pagina, livro: 'LB', resumo: escolhas2.length ? 'repetida: só as escolhas desta vez contam (LB p. 183)' : 'repetida: não acrescenta nada (LB p. 183)', texto: o2.beneficio + '\n\n' + nota, efeitos: [], escolhas: escolhas2, origem: true, repetida: true });
+    }
 
     // escolhas que viram efeitos ou novas fontes
     const poderesEscolhidos = [];
@@ -208,7 +225,7 @@
         if (e.tipo === 'atributos') [...new Set(v || [])].slice(0, e.quantidade).filter((a) => !(e.excluir || []).includes(a)).forEach((a) => f.efeitos = f.efeitos.concat({ t: 'atr', a, v: e.valor }));
         else if (e.tipo === 'pericias') (v || []).slice(0, e.quantidade).forEach((p) => f.efeitos = f.efeitos.concat({ t: 'treino', p }));
         else if (e.tipo === 'oficio' && v) f.efeitos = f.efeitos.concat({ t: 'treino', p: 'oficio:' + v });
-        else if (e.tipo === 'magia' && v && v.id) f.efeitos = f.efeitos.concat({ t: 'magia', id: v.id, atr: v.atr || (e.atributos || ['car'])[0] });
+        else if (e.tipo === 'magia' && v && v.id && !(e.excluirMagias || []).includes(v.id)) f.efeitos = f.efeitos.concat({ t: 'magia', id: v.id, atr: v.atr || (e.atributos || ['car'])[0] });
         else if (e.tipo === 'poder' && v && v.id) poderesEscolhidos.push({ chave: e.chave, id: v.id, param: v.param, de: f.nome });
         else if (e.tipo === 'versatil') {
           (v.pericias || []).forEach((p) => f.efeitos = f.efeitos.concat({ t: 'treino', p, escolhida: true }));
@@ -739,6 +756,7 @@
     const treinoFonte = {};
     const extraOrigem = [];
     const repetidas = [];
+    const treinoChave = {};
     const fasesTreino = [
       efeitos.filter((e) => e.t === 'treino' && e.fixa),
       efeitos.filter((e) => e.t === 'treino' && e.fonte.origem),
@@ -746,12 +764,14 @@
     ];
     fasesTreino.forEach((lista, fase) => lista.forEach((e) => {
       if (treinadas.includes(e.p)) {
-        if (fase === 1) extraOrigem.push({ p: e.p, v: 2, de: e.fonte.nome + ' (já treinada)' });
+        // a origem repetida pela Longa Infância não ganha +2 na perícia que a primeira vez já treina (LB p. 183)
+        if (fase === 1 && !(e.fonte.repetida && treinoChave[e.p] === 'origem')) extraOrigem.push({ p: e.p, v: 2, de: e.fonte.nome + ' (já treinada)' });
         else repetidas.push({ p: e.p, de: e.fonte.nome });
         return;
       }
       treinadas.push(e.p);
       treinoFonte[e.p] = e.fonte.nome;
+      treinoChave[e.p] = e.fonte.chave;
     }));
     repetidas.forEach((r) => avisos.push(`${nomePericia(r.p)} foi escolhida duas vezes (${r.de}). Troque uma das escolhas.`));
 
@@ -1146,18 +1166,21 @@
     // vagas de poder por nível ainda vazias
     vagasNivel.forEach((k) => { const v = E[chaveVaga(k)]; if (!v || !v.id) pendencias.push({ passo: 'poderes', texto: `Poder do ${k}º nível` }); });
 
+    const origemRepetida = fontes.find((f) => f.repetida);
+    if (origemRepetida && !origemRepetida.escolhas.length) avisos.push(`A Longa Infância repete ${origemRepetida.nome.replace(' (Longa Infância)', '')}, que não tem escolhas: os bônus fixos não acumulam (LB p. 183), então a segunda origem não muda nada na ficha.`);
+
     // pendências de escolhas
     fontes.forEach((f) => f.escolhas.forEach((e) => {
       const v = E[e.chave];
       const passo = f.tipo === 'origem' ? 'origem' : f.tipo.startsWith('habilidade-raca') || f.tipo === 'raca' || f.tipo === 'mutacao' ? 'raca' : ['classe', 'tradicao', 'habilidade-classe'].includes(f.tipo) ? 'classe' : 'poderes';
       const faltando = () => pendencias.push({ passo: e.tipo === 'poder' ? 'poderes' : e.tipo === 'versatil' ? 'pericias' : e.tipo === 'especialista' ? 'pericias' : e.tipo === 'itemLivre' ? 'equipamento' : e.tipo === 'origemExtra' ? 'origem' : passo, texto: e.rotulo || (e.tipo === 'origemExtra' ? 'Longa Infância: escolha a segunda origem' : f.nome) });
-      if (e.tipo === 'atributos') { if (!v || v.length < e.quantidade) faltando(); }
+      if (e.tipo === 'atributos') { if (!v || v.filter((a) => !(e.excluir || []).includes(a)).length < e.quantidade) faltando(); }
       else if (e.tipo === 'pericias') { if (!v || v.length < e.quantidade) faltando(); }
       else if (e.tipo === 'mutacoes') { if (!v || v.length < e.quantidade) faltando(); }
       else if (e.tipo === 'versatil') { if (!v || (v.pericias || []).length + (v.poder && v.poder.id ? 1 : 0) < 2) pendencias.push({ passo: 'pericias', texto: 'Versátil: duas perícias (ou uma perícia e um poder geral)' }); }
       else if (e.tipo === 'especialista') { const q = Math.max(0, atributos.int); if (q > 0 && (!v || v.length < q)) faltando(); }
       else if (e.tipo === 'itemLivre') { if (!v || !(v.texto || v.ref)) faltando(); }
-      else if (e.tipo === 'magia') { if (!v || !v.id) faltando(); }
+      else if (e.tipo === 'magia') { if (!v || !v.id || (e.excluirMagias || []).includes(v.id)) faltando(); }
       else if (e.tipo === 'poder') { if (!v || !v.id) faltando(); }
       else if (v == null || v === '') faltando();
     }));

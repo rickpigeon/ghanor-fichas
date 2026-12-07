@@ -107,6 +107,79 @@ caso('Meio-elfo nobre com duas origens', () => {
   igual('Intuição +2 (Sentidos Ancestrais)', f.pericia('intuicao').outros, 2);
 });
 
+caso('Meio-elfo repetindo a origem na Longa Infância (LB p. 22; acúmulo LB p. 183)', () => {
+  const base = (origem) => {
+    const e = R.estadoNovo();
+    e.atributos.base = { for: 0, des: 1, con: 1, int: 1, sab: 1, car: 3 };
+    e.raca = 'meio-elfo'; e.classe = 'nobre'; e.origem = origem;
+    e.escolhas['raca:atributos'] = ['int'];
+    e.escolhas['classe:ou0'] = 'diplomacia';
+    return e;
+  };
+  // Herdeiro duas vezes: +3 PV uma vez só, dois poderes gerais diferentes
+  let e = base('herdeiro');
+  e.escolhas['origem:poder'] = { id: 'esquiva' };
+  const semSegunda = R.calcular(e);
+  e.escolhas['raca.longa-infancia:origem'] = 'herdeiro';
+  e.escolhas['origem2:poder'] = { id: 'acuidade-com-arma' };
+  let f = R.calcular(e);
+  igual('Herdeiro x2: PV igual ao de uma vez só', f.pv, semSegunda.pv);
+  igual('Herdeiro x2: os dois poderes entram', ['esquiva', 'acuidade-com-arma'].every((id) => f.poderes.some((p) => p.poder.id === id)), true);
+  igual('Herdeiro x2: sem pendência da Longa Infância', f.pendencias.some((p) => /Longa Infância/.test(p.texto)), false);
+  e.escolhas['origem2:poder'] = { id: 'esquiva' };
+  f = R.calcular(e);
+  igual('Herdeiro x2: o mesmo poder duas vezes gera aviso', f.avisos.some((a) => /Esquiva foi escolhido duas vezes/.test(a)), true);
+
+  // Acólito duas vezes: nada acumula e o app avisa
+  e = base('acolito');
+  const umaVez = R.calcular(e);
+  e.escolhas['raca.longa-infancia:origem'] = 'acolito';
+  f = R.calcular(e);
+  igual('Acólito x2: PM igual ao de uma vez só', f.pm, umaVez.pm);
+  igual('Acólito x2: Religião sem +2 da repetição', f.pericia('religiao').outros, umaVez.pericia('religiao').outros);
+  igual('Acólito x2: aviso de que não muda nada', f.avisos.some((a) => /não muda nada/.test(a)), true);
+
+  // Predestinado duas vezes: o segundo +1 tem que ir para outro atributo
+  e = base('predestinado');
+  e.escolhas['origem:atributo'] = ['for'];
+  e.escolhas['raca.longa-infancia:origem'] = 'predestinado';
+  e.escolhas['origem2:atributo'] = ['for'];
+  f = R.calcular(e);
+  igual('Predestinado x2 no mesmo atributo: For +1 só', f.atributos.for, 1);
+  igual('Predestinado x2 no mesmo atributo: pendência', f.pendencias.some((p) => /2ª vez/.test(p.texto)), true);
+  e.escolhas['origem2:atributo'] = ['des'];
+  f = R.calcular(e);
+  igual('Predestinado x2 em atributos diferentes: For 1, Des 2', [f.atributos.for, f.atributos.des], [1, 2]);
+  igual('Predestinado x2 em atributos diferentes: sem pendência', f.pendencias.some((p) => /2ª vez/.test(p.texto)), false);
+
+  // Receptáculo duas vezes: a segunda magia tem que ser outra
+  const [m1, m2] = Object.values(D.magias).filter((m) => (m.circulo || 1) === 1).map((m) => m.id);
+  e = base('receptaculo');
+  e.escolhas['origem:magia'] = { id: m1, atr: 'car' };
+  e.escolhas['raca.longa-infancia:origem'] = 'receptaculo';
+  e.escolhas['origem2:magia'] = { id: m1, atr: 'car' };
+  f = R.calcular(e);
+  igual('Receptáculo x2 com a mesma magia: ela entra uma vez', f.magias.filter((m) => m.id === m1).length, 1);
+  igual('Receptáculo x2 com a mesma magia: pendência', f.pendencias.some((p) => /2ª vez/.test(p.texto)), true);
+  e.escolhas['origem2:magia'] = { id: m2, atr: 'car' };
+  f = R.calcular(e);
+  igual('Receptáculo x2 com magias diferentes: as duas entram', [m1, m2].every((id) => f.magias.some((m) => m.id === id)), true);
+
+  // Aprendiz de Artesão duas vezes no mesmo Ofício: aviso, sem +2
+  e = base('aprendiz-de-artesao');
+  e.escolhas['origem:oficio'] = 'ferreiro';
+  e.escolhas['raca.longa-infancia:origem'] = 'aprendiz-de-artesao';
+  e.escolhas['origem2:oficio'] = 'ferreiro';
+  f = R.calcular(e);
+  igual('Aprendiz de Artesão x2 no mesmo Ofício: aviso de repetição', f.avisos.some((a) => /duas vezes/.test(a)), true);
+
+  // Amigo dos Animais duas vezes: o animal é item, então a segunda vez não pede nada
+  e = base('amigo-dos-animais');
+  e.escolhas['raca.longa-infancia:origem'] = 'amigo-dos-animais';
+  f = R.calcular(e);
+  igual('Amigo dos Animais x2: sem escolha de animal na segunda vez', f.fontes.find((x) => x.chave === 'origem2').escolhas.length, 0);
+});
+
 caso('Hobgoblin bucaneiro com poder de combate e Criança da Guerra', () => {
   const e = R.estadoNovo();
   e.atributos.base = { for: 1, des: 3, con: 1, int: 0, sab: 0, car: 2 }; // 1+4+1+2 = 8
