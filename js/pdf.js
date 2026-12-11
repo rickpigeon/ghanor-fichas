@@ -322,6 +322,8 @@
     ficha.fontes.filter((f) => f.tipo === 'origem').forEach((f) => {
       secao('Origem: ' + f.nome);
       item('Benefício', f.texto, `LB p. ${f.pagina}`);
+      const profMestre = f.efeitos.filter((x) => x.t === 'proficiencia' && x.doMestre).map((x) => G.regras.PROFICIENCIAS[x.v] || (d.catalogo[x.v] || {}).nome || x.v);
+      if (profMestre.length) item('Proficiências do passado', `Concedidas pelo mestre (o livro não dá proficiências a esta origem): ${profMestre.join(', ').toLowerCase()}.`, 'decisão do mestre');
       if (f.chave === 'origem' && G.gerado.origens[estado.origem]) item('Itens', G.gerado.origens[estado.origem].itens);
     });
     if (ficha.poderes.length) {

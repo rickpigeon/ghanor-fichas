@@ -730,5 +730,31 @@ caso('Presas Afiadas: margem +2 nas armas naturais (LB p. 48)', () => {
   igual('a clava não muda', f.ataques.find((a) => a.nome === 'Clava').critico, 'x2');
 });
 
+caso('Amnésico: proficiências do passado concedidas pelo mestre (opcional, LB p. 64)', () => {
+  const e = R.estadoNovo();
+  e.atributos.base = { for: 2, des: 1, con: 2, int: 0, sab: 1, car: 0 };
+  e.raca = 'humano'; e.classe = 'ladino'; e.origem = 'amnesico';
+  e.escolhas['raca:atributos'] = ['for', 'con', 'sab'];
+  e.escolhas['origem:pericias'] = ['atletismo', 'fortitude'];
+  e.equipamento = { ...e.equipamento, armaSimples: 'adaga', armadura: 'couro-batido', dinheiroInicial: 1000, compras: [{ ref: 'martelo-de-batalha', qtd: 1 }, { ref: 'brunea', qtd: 1 }] };
+  const f0 = R.calcular(e);
+  igual('sem marcar nada: não é pendência', f0.pendencias.some((p) => /Proficiências do passado/.test(p.texto)), false);
+  igual('sem marcar nada: martelo com –5', f0.ataques.find((a) => a.nome === 'Martelo de batalha').notas.includes('não proficiente –5'), true);
+  e.escolhas['origem:proficiencias'] = ['pesada', 'martelo-de-batalha'];
+  e.equipamento.armadura = 'brunea';
+  e.equipamento.compras = [{ ref: 'martelo-de-batalha', qtd: 1 }];
+  const f = R.calcular(e);
+  igual('proficiências na ficha', ['pesada', 'martelo-de-batalha'].every((p) => f.prof.has(p)), true);
+  igual('lista legível', f.proficiencias.filter((p) => /pesadas|Martelo/.test(p)), ['Armaduras pesadas', 'Martelo de batalha']);
+  igual('martelo sem –5', f.ataques.find((a) => a.nome === 'Martelo de batalha').notas.includes('não proficiente –5'), false);
+  igual('martelo longo continua sem proficiência', R.calcular({ ...e, equipamento: { ...e.equipamento, compras: [{ ref: 'martelo-longo', qtd: 1 }] } }).ataques.find((a) => a.nome === 'Martelo longo').notas.includes('não proficiente –5'), true);
+  igual('brunea sem aviso de proficiência', f.avisos.some((a) => /não é proficiente com armaduras pesadas/.test(a)), false);
+  igual('brunea: Luta sem a penalidade de não proficiente', f.pericias.find((p) => p.id === 'luta').detalhes.some((x) => /sem proficiência/.test(x.de)), false);
+  igual('pré-requisito "proficiência com armaduras pesadas" cumprido', R.avaliarPreRequisito('proficiência com armaduras pesadas', f.contextoNoNivel(1)).ok, true);
+  e.escolhas['origem:proficiencias'] = ['marcial'];
+  const f2 = R.calcular(e);
+  igual('grupo de armas marciais também vale', [f2.prof.has('marcial'), f2.ataques.find((a) => a.nome === 'Martelo de batalha').notas.includes('não proficiente –5')], [true, false]);
+});
+
 console.log(`\n${total - falhas}/${total} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

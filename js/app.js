@@ -224,6 +224,26 @@
         const val = v || [];
         return `<h3>${esc(e.rotulo || 'Perícias')} ${contador(val.length, e.quantidade)}</h3>${chipsLista({ chave: e.chave, opcoes: opcoesPericias().filter((o) => o.v !== 'oficio'), max: e.quantidade, valor: val, bloqueio: (p) => treinadaFora(p, (x) => x.fonte.chave === fonte.chave) })}`;
       }
+      case 'proficiencias': {
+        // Amnésico: o livro não dá proficiências (LB p. 64); o mestre pode decidir que o treinamento esquecido as inclui
+        const val = v || [];
+        const daClasse = new Set(ficha.classe ? ficha.classe.proficiencias : []);
+        const deOutraFonte = (p) => ficha.efeitos.find((x) => x.t === 'proficiencia' && x.v === p && x.fonte.chave !== fonte.chave);
+        const motivoGrupo = (p) => (daClasse.has(p) ? 'já é da classe' : deOutraFonte(p) ? 'já vem de ' + deOutraFonte(p).fonte.nome : null);
+        const NOME_GRUPO = { marcial: 'armas marciais', exotica: 'armas exóticas' };
+        const motivoArma = (id) => {
+          const a = D.catalogo[id] || {};
+          if (daClasse.has(a.proficiencia) || deOutraFonte(a.proficiencia) || val.includes(a.proficiencia)) return 'já coberta por ' + NOME_GRUPO[a.proficiencia];
+          return motivoGrupo(id);
+        };
+        const grupos = Object.entries(R.PROFICIENCIAS).map(([id, n]) => ({ v: id, n }));
+        const armasDe = (p) => D.armas.filter((a) => a.proficiencia === p).slice().sort(porNome).map((a) => ({ v: a.id, n: a.nome }));
+        return `<h3>${esc(e.rotulo)}</h3>
+          <p class="dica">O livro não dá proficiências ao Amnésico (LB p. 64). Marque aqui só o que o mestre decidir que o seu treinamento esquecido inclui, como armaduras pesadas ou um martelo: o app aplica na ficha (armadura sem penalidade nas perícias, ataque sem –5, brunea no equipamento inicial).</p>
+          <div class="campo"><span>Grupos</span>${chipsLista({ chave: e.chave, opcoes: grupos, max: 99, valor: val, bloqueio: motivoGrupo })}</div>
+          <div class="campo"><span>Armas marciais, uma a uma</span>${chipsLista({ chave: e.chave, opcoes: armasDe('marcial'), max: 99, valor: val, bloqueio: motivoArma })}</div>
+          <div class="campo"><span>Armas exóticas, uma a uma</span>${chipsLista({ chave: e.chave, opcoes: armasDe('exotica'), max: 99, valor: val, bloqueio: motivoArma })}</div>`;
+      }
       case 'oficio':
         return `<h3>${esc(e.rotulo || 'Ofício')}</h3><label class="campo" style="max-width:320px"><span>Especialidade</span><input type="text" list="lista-oficios" value="${esc(v || '')}" placeholder="armeiro, alquimista, escriba…" data-mudar="escolha-texto" data-chave="${e.chave}" data-foco="${e.chave}"></label>`;
       case 'opcao':

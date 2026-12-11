@@ -225,6 +225,8 @@
         if (e.tipo === 'atributos') [...new Set(v || [])].slice(0, e.quantidade).filter((a) => !(e.excluir || []).includes(a)).forEach((a) => f.efeitos = f.efeitos.concat({ t: 'atr', a, v: e.valor }));
         else if (e.tipo === 'pericias') (v || []).slice(0, e.quantidade).forEach((p) => f.efeitos = f.efeitos.concat({ t: 'treino', p }));
         else if (e.tipo === 'oficio' && v) f.efeitos = f.efeitos.concat({ t: 'treino', p: 'oficio:' + v });
+        // proficiências concedidas pelo mestre (Amnésico): grupos (marcial, pesada...) ou ids de arma
+        else if (e.tipo === 'proficiencias') [...new Set(v || [])].forEach((p) => f.efeitos = f.efeitos.concat({ t: 'proficiencia', v: p, doMestre: true }));
         else if (e.tipo === 'magia' && v && v.id && !(e.excluirMagias || []).includes(v.id)) f.efeitos = f.efeitos.concat({ t: 'magia', id: v.id, atr: v.atr || (e.atributos || ['car'])[0] });
         else if (e.tipo === 'poder' && v && v.id) poderesEscolhidos.push({ chave: e.chave, id: v.id, param: v.param, de: f.nome });
         else if (e.tipo === 'versatil') {
@@ -1182,6 +1184,7 @@
       else if (e.tipo === 'itemLivre') { if (!v || !(v.texto || v.ref)) faltando(); }
       else if (e.tipo === 'magia') { if (!v || !v.id || (e.excluirMagias || []).includes(v.id)) faltando(); }
       else if (e.tipo === 'poder') { if (!v || !v.id) faltando(); }
+      else if (e.opcional) { /* escolha opcional: vazia não é pendência */ }
       else if (v == null || v === '') faltando();
     }));
 
