@@ -269,7 +269,7 @@ caso('Humano mago (Erudita) de 5º nível', () => {
   e.escolhas['classe:tradicao'] = 'erudita';
   let f = R.calcular(e);
   igual('círculo máximo no 5º', f.circuloMax, 2);
-  igual('magias conhecidas: 3 + 4 níveis + Erudita', f.qtdMagias, 8);
+  igual('magias conhecidas: 3 + 4 níveis + Erudita (1 + 1 do 2º círculo, LB p. 55)', f.qtdMagias, 9);
   igual('PM: 5 × 5 + Int 5', f.pm, 30);
   const lista = R.listaDeMagiasDaClasse(e, f.classe);
   igual('lista traz o 2º círculo', lista.porCirculo[2].length > 0, true);
@@ -756,7 +756,7 @@ caso('Amnésico: proficiências do passado concedidas pelo mestre (opcional, LB 
   igual('grupo de armas marciais também vale', [f2.prof.has('marcial'), f2.ataques.find((a) => a.nome === 'Martelo de batalha').notas.includes('não proficiente –5')], [true, false]);
 });
 
-caso('Especialista: as perícias escolhidas aparecem na habilidade (LB p. 49)', () => {
+caso('Especialista: as perícias escolhidas aparecem na habilidade (LB p. 50)', () => {
   const e = R.estadoNovo();
   e.atributos.base = { for: 0, des: 3, con: 1, int: 2, sab: 0, car: 0 };
   e.raca = 'humano'; e.classe = 'ladino'; e.origem = 'rato';
@@ -773,6 +773,13 @@ caso('Especialista: as perícias escolhidas aparecem na habilidade (LB p. 49)', 
   igual('perícia que deixou de ser treinada sai da lista', f.especialistas, ['furtividade']);
   igual('... com aviso', f.avisos.some((a) => /Especialista: Percepção não é mais treinada/.test(a)), true);
   igual('... e volta a ser pendência', f.pendencias.some((p) => /Especialista/.test(p.texto)), true);
+  e.escolhas['classe:especialista'] = ['furtividade', 'acrobacia', 'intuicao'];
+  f = R.calcular(e);
+  igual('mais escolhas que a Int: fica só a quantidade da Int', f.especialistas, ['furtividade', 'acrobacia']);
+  igual('... com aviso de quem ficou de fora', f.avisos.some((a) => /Especialista: com Inteligência 2 .*Intuição ficou de fora/.test(a)), true);
+  e.classe = 'soldado';
+  f = R.calcular(e);
+  igual('sem a habilidade (outra classe), nenhuma perícia marcada', f.especialistas, []);
 });
 
 caso('Formas de ataque: Lila, ladina 4 com martelo, Ataque Poderoso e Arma Mágica (LB p. 50, 85, 140)', () => {
@@ -852,6 +859,137 @@ caso('Formas de ataque: bárbaro com montante, Fúria, Golpe Poderoso e investid
 caso('Passos de dano (Tabela 3-3, LB p. 99) e dano extra digitado', () => {
   igual('1d8 → 1d10 → 1d12 → 3d6', [R.passoDano('1d8', 1), R.passoDano('1d8', 2), R.passoDano('1d8', 3)], ['1d10', '1d12', '3d6']);
   igual('2d6 → 3d6; 2d8 → 3d8 → 4d8', [R.passoDano('2d6', 1), R.passoDano('2d8', 1), R.passoDano('2d8', 2)], ['3d6', '3d8', '4d8']);
+});
+
+// ---------- correções conferidas contra o livro (revisão de 12/12) ----------
+const montar = (raca, classe, nivel, base, extra) => {
+  const e = R.estadoNovo();
+  e.nivel = nivel; e.raca = raca; e.classe = classe; e.origem = 'acolito';
+  e.atributos.base = { for: 0, des: 0, con: 0, int: 0, sab: 0, car: 0, ...base };
+  if (extra) extra(e);
+  return e;
+};
+const vaga = (e, k, id, fonte, param) => { e.escolhas[R.chaveVaga(k)] = { id, fonte, ...(param ? { param } : {}) }; };
+const pericia = (f, id) => f.pericias.find((p) => p.id === id);
+
+caso('Gigante: tamanho Grande dá –2 em Furtividade (Tabela 1-17, LB p. 71)', () => {
+  const f = R.calcular(montar('gigante', 'barbaro', 1, {}));
+  igual('Furtividade com Grandão –2', pericia(f, 'furtividade').detalhes.some((d) => /Grandão/.test(d.de) && d.v === -2), true);
+});
+
+caso('Bucaneiro/nobre: Carisma não soma duas vezes na Defesa (LB p. 183)', () => {
+  const e = montar('elfo', 'bucaneiro', 2, { car: 4 }, (e) => { e.classeNoNivel = { 2: 'nobre' }; });
+  const f = R.calcular(e);
+  igual('usa Car pela Autoconfiança e não soma a Insolência', [f.defesa.atributo, f.defesa.detalhes.some((d) => /Insolência/.test(d.de))], ['car', false]);
+  igual('Defesa = 10 + Car 4 (sem armadura)', f.defesa.total, 14);
+  const so = R.calcular(montar('elfo', 'bucaneiro', 2, { car: 4 }));
+  igual('só bucaneiro: Des + Insolência limitada pelo nível', [so.defesa.atributo, so.defesa.outros], ['des', 2]);
+});
+
+caso('Encouraçado sobe +2 por poder que o exige (LB p. 87); Solidez soma o escudo nas resistências (LB p. 62)', () => {
+  const e = montar('anao', 'cavaleiro', 6, { for: 3, con: 2 }, (e) => {
+    vaga(e, 2, 'encouracado', 'geral'); vaga(e, 6, 'inexpugnavel', 'geral');
+    e.equipamento.possuidos = [{ ref: 'brunea', melhorias: [], emUso: true }];
+  });
+  const f = R.calcular(e);
+  igual('Encouraçado com Inexpugnável: +4', f.defesa.detalhes.find((d) => /Encouraçado/.test(d.de)).v, 4);
+  const s = montar('anao', 'soldado', 2, { for: 3 }, (e) => { vaga(e, 2, 'solidez', 'classe'); e.equipamento.possuidos = [{ ref: 'escudo-pesado', melhorias: [], emUso: true }]; });
+  const fs = R.calcular(s);
+  const esc = fs.defesa.escudo;
+  igual('Solidez: o bônus do escudo em uso (+' + esc + ') em Reflexos, Fortitude e Vontade', ['reflexos', 'fortitude', 'vontade'].map((p) => (pericia(fs, p).detalhes.find((d) => /Solidez/.test(d.de)) || {}).v), [esc, esc, esc]);
+  igual('... e o escudo vale alguma coisa', esc > 0, true);
+});
+
+caso('Mestre em Arma (+1 passo), Equipamento Padrão (dobra) e PM com Sab uma vez só (LB p. 62, 37, 183)', () => {
+  const e = montar('anao', 'soldado', 12, { for: 3, con: 2 }, (e) => {
+    e.equipamento.armaMarcial = 'espada-longa'; e.equipamento.armaSimples = 'adaga'; e.equipamento.armadura = 'couro-batido';
+    vaga(e, 2, 'especializacao-em-arma', 'classe', 'espada-longa'); vaga(e, 12, 'mestre-em-arma', 'classe', 'espada-longa');
+  });
+  let f = R.calcular(e);
+  const espada = () => f.ataques.find((a) => a.nome === 'Espada longa');
+  igual('espada longa 1d8 → 1d10, +For 3 +2 de Especialização', espada().dano, '1d10+5');
+  vaga(e, 3, 'especialista-em-armadura', 'classe', 'couro-batido'); vaga(e, 4, 'equipamento-padrao', 'classe');
+  f = R.calcular(e);
+  igual('Equipamento Padrão: Especialização +4 no dano', espada().dano, '1d10+7');
+  igual('... e Especialista em Armadura +2 na Defesa', f.defesa.detalhes.filter((d) => /Especialista em Armadura/.test(d.de)).map((d) => d.v), [2]);
+  const dr = montar('elfo', 'druida', 4, { sab: 3 }, (e) => { e.classeNoNivel = { 2: 'cacador', 3: 'cacador', 4: 'cacador' }; vaga(e, 4, 'elo-com-a-natureza', 'classe'); });
+  const fd = R.calcular(dr);
+  igual('druida/caçador com Elo com a Natureza: Sab entra uma vez nos PM', fd.pmDet ? fd.pmDet.filter((x) => /Sab/.test(x.de)).length : null, 1);
+});
+
+caso('Armas de arremesso: Acuidade (Des no dano) e Arremesso Potente (For no ataque), LB p. 84', () => {
+  const a = R.calcular(montar('humano', 'ladino', 2, { des: 3 }, (e) => { e.equipamento.armaSimples = 'azagaia'; vaga(e, 2, 'acuidade-com-arma', 'geral'); }));
+  igual('azagaia com Acuidade: Des 3 no dano', a.ataques.find((x) => x.nome === 'Azagaia').dano, '1d6+3');
+  const p = R.calcular(montar('anao', 'soldado', 2, { for: 4, des: 0 }, (e) => { e.equipamento.armaSimples = 'azagaia'; vaga(e, 2, 'arremesso-potente', 'geral'); }));
+  const sem = R.calcular(montar('anao', 'soldado', 2, { for: 4, des: 0 }, (e) => { e.equipamento.armaSimples = 'azagaia'; }));
+  igual('Arremesso Potente: ataque com For 4 em vez de Des 0', p.ataques.find((x) => x.nome === 'Azagaia').teste - sem.ataques.find((x) => x.nome === 'Azagaia').teste, 4);
+});
+
+caso('Formas de ataque com os poderes que as mudam (LB p. 28, 37, 39, 62, 140, 142)', () => {
+  const forma = (f, arma, id) => { const at = f.ataques.find((a) => a.nome === arma); return at && at.formas.find((x) => x.formaId === id); };
+  const b = R.calcular(montar('anao', 'barbaro', 2, { for: 3 }, (e) => { e.equipamento.armaSimples = 'azagaia'; vaga(e, 2, 'furia-do-deserto', 'classe'); }));
+  igual('Fúria do Deserto: Fúria também na azagaia', !!forma(b, 'Azagaia', 'furia'), true);
+  const c = R.calcular(montar('humano', 'cacador', 12, { des: 3 }, (e) => { e.equipamento.armaSimples = 'lanca'; vaga(e, 6, 'escaramuca', 'classe'); vaga(e, 12, 'escaramuca-superior', 'classe'); vaga(e, 2, 'ponto-fraco', 'classe'); }));
+  igual('Escaramuça Superior: +1d12', forma(c, 'Lança', 'escaramuca').dano.endsWith('+1d12'), true);
+  igual('Ponto Fraco: Marca da Presa com margem +2', forma(c, 'Lança', 'marca-da-presa').critico !== c.ataques.find((a) => a.nome === 'Lança').critico, true);
+  const s = R.calcular(montar('anao', 'soldado', 5, { for: 3 }, (e) => { e.equipamento.armaSimples = 'lanca'; vaga(e, 5, 'disciplina-superior', 'classe'); }));
+  igual('Disciplina Superior: Ataque Disciplinado em d8 (2d8 no 5º nível)', forma(s, 'Lança', 'ataque-disciplinado').dano.endsWith('+2d8'), true);
+  const cav = R.calcular(montar('humano', 'cavaleiro', 2, { for: 3 }, (e) => { e.equipamento.armaSimples = 'lanca'; }));
+  const lanca = cav.ataques.find((a) => a.nome === 'Lança');
+  igual('Código de Honra: cavaleiro sem a situação Flanqueando', cav.formasParaMontar(lanca.chave).some((x) => x.id === 'flanqueando'), false);
+});
+
+caso('Tradições: Erudita +1 magia por círculo; servo abissal só com Segredo Aprimorado (LB p. 54–55)', () => {
+  const e = montar('humano', 'mago', 9, { int: 4 }, (e) => { e.escolhas['classe:tradicao'] = 'erudita'; });
+  igual('Erudita no 9º nível (3º círculo): 3 + 8 níveis + 3', R.calcular(e).qtdMagias, 14);
+  const ab = montar('humano', 'mago', 5, { int: 4 }, (e) => { e.escolhas['classe:tradicao'] = 'abissal'; });
+  const lista = R.listaDeMagiasDaClasse(ab, D.classesPorId.mago, 2);
+  ab.magias = [lista.porCirculo[2][0]];
+  const custo = () => R.calcular(ab).magias.find((m) => m.id === ab.magias[0]).custo;
+  igual('sem o poder: 2º círculo custa 3 PM', custo(), 3);
+  vaga(ab, 5, 'segredo-aprimorado', 'classe');
+  igual('com Segredo Aprimorado: servo abissal –1 PM', custo(), 2);
+});
+
+caso('Exóticas como marcial de duas mãos, armaduras com efeito e itens mágicos (LB p. 103–111, 122, 281–287)', () => {
+  const arma = (f, nome) => f.ataques.find((a) => a.nome === nome);
+  const so = montar('humano', 'soldado', 1, { for: 3 }, (e) => { e.equipamento.possuidos = [{ ref: 'espada-bastarda' }, { ref: 'machado-anao' }, { ref: 'sabre-elfico' }]; });
+  let f = R.calcular(so);
+  igual('soldado com espada bastarda: sem –5 e com o dano de duas mãos', [arma(f, 'Espada bastarda').notas.some((n) => /não proficiente/.test(n)), arma(f, 'Espada bastarda').dano], [false, '1d12+3']);
+  igual('machado anão: nota de duas mãos', arma(f, 'Machado anão').notas.includes('só com as duas mãos (como arma marcial)'), true);
+  igual('sabre élfico: 1d10 com duas mãos', arma(f, 'Sabre élfico').dano, '1d10+3');
+  const la = R.calcular(montar('humano', 'ladino', 1, { des: 3 }, (e) => { e.equipamento.possuidos = [{ ref: 'espada-bastarda' }]; }));
+  igual('ladino sem armas marciais: –5', arma(la, 'Espada bastarda').notas.includes('não proficiente –5'), true);
+  const me = R.calcular(montar('humano', 'soldado', 12, { for: 3 }, (e) => { e.equipamento.possuidos = [{ ref: 'espada-bastarda' }]; vaga(e, 12, 'mestre-em-arma', 'classe', 'espada-bastarda'); }));
+  igual('Mestre em Arma na espada bastarda de duas mãos: 1d12 → 3d6', arma(me, 'Espada bastarda').dano.startsWith('3d6'), true);
+
+  const comArmadura = (raca, ref) => R.calcular(montar(raca, 'soldado', 1, {}, (e) => { e.equipamento.compras = ref ? [{ ref, qtd: 1 }] : []; }));
+  igual('armadura acolchoada: +2 em Fortitude', pericia(comArmadura('humano', 'armadura-acolchoada'), 'fortitude').total - pericia(comArmadura('humano', null), 'fortitude').total, 2);
+  igual('cota de anéis: 9m → 7,5m', comArmadura('humano', 'cota-de-aneis').deslocamento, 7.5);
+  igual('cota de anéis não reduz o anão (Devagar e Sempre)', comArmadura('anao', 'cota-de-aneis').deslocamento, 6);
+
+  igual('manto camuflado aceita Aprimorado', R.melhoriasDoItem({ ref: 'manto-camuflado', melhorias: [] }).find((m) => m.id === 'aprimorado').motivo, null);
+  const ve = R.calcular(montar('humano', 'ladino', 1, {}, (e) => {
+    e.equipamento.possuidos = [{ ref: 'manto-camuflado', melhorias: ['aprimorado'] }, { ref: 'instrumentos-de-oficio', param: 'oficio:cozinheiro', melhorias: ['aprimorado'] }];
+  }));
+  const item = (f, ref) => f.equipamento.itens.find((i) => i.ref === ref);
+  igual('manto aprimorado: +1 vira nota (só no terreno)', item(ve, 'manto-camuflado').notas.includes('+1 em Furtividade no terreno do manto'), true);
+  igual('instrumentos de cozinheiro aprimorados: +1 em Ofício (cozinheiro)', item(ve, 'instrumentos-de-oficio').efeitosItem.some((x) => x.p === 'oficio:cozinheiro' && x.v === 1), true);
+
+  const mg = R.calcular(montar('humano', 'soldado', 1, { for: 2 }, (e) => {
+    e.equipamento.possuidos = [{ magico: 'carapaca-demoniaca' }, { magico: 'martelo-fiel' }, { magico: 'cetro-ardente' }];
+    e.equipamento.compras = [{ ref: 'bandoleira-de-pocoes', qtd: 1 }];
+  }));
+  igual('Carapaça Demoníaca é macabra: +2 em Intimidação, –2 em Diplomacia', [pericia(mg, 'intimidacao').outros, pericia(mg, 'diplomacia').outros], [2, -2]);
+  igual('Martelo Fiel maciço: x3 → x4, arremessável', [arma(mg, 'Martelo Fiel').critico, arma(mg, 'Martelo Fiel').notas.some((n) => /arremessável/.test(n))], ['x4', true]);
+  igual('Cetro Ardente é energético', item(mg, 'cetro-elemental').notas.includes('magias de dano: +1d6'), true);
+  igual('bandoleira de poções conta como vestida', [item(mg, 'bandoleira-de-pocoes').usavel, item(mg, 'bandoleira-de-pocoes').uso], [true, 'vestido']);
+  const ma = montar('humano', 'mago', 1, { int: 3 }, (e) => { e.escolhas['classe:tradicao'] = 'erudita'; });
+  const cd0 = R.calcular(ma).conjuracoes[0].cd;
+  const pm0 = R.calcular(ma).pm;
+  ma.equipamento.possuidos = [{ magico: 'varinha-eterna' }];
+  const fv = R.calcular(ma);
+  igual('Varinha Eterna: varinha arcana poderosa (+2 na CD) e +20 PM', [fv.conjuracoes[0].cd - cd0, fv.pm - pm0], [2, 20]);
 });
 
 console.log(`\n${total - falhas}/${total} verificações passaram.`);

@@ -171,6 +171,8 @@
     });
 
     // perícias
+    const COR_MARCA = rgb(0.42, 0.3, 0.05);
+    let marcouEspecialista = false;
     const nomeCampo = (p) => norm(p.nome.replace(/\s*\(.*\)$/, ''));
     const ofs = ficha.pericias.filter((p) => p.base === 'oficio');
     ficha.pericias.forEach((p) => {
@@ -184,6 +186,12 @@
       const total = p.utilizavel ? sinal(p.total) : '—';
       const totalCampo = [...campos.keys()].find((k) => k === rotulo + 'TOTAL');
       if (totalCampo) set(campos.get(totalCampo).getName(), total); else faltando.push(rotulo + ' total');
+      // Especialista (LB p. 50): a ficha não tem campo para isso; um ponto na margem, antes do nome da perícia
+      if (totalCampo && (ficha.especialistas || []).includes(p.id)) {
+        const r = campos.get(totalCampo).acroField.getWidgets()[0].getRectangle();
+        pdf.getPage(0).drawCircle({ x: 387.7, y: r.y + r.height / 2, size: 1.9, color: COR_MARCA });
+        marcouEspecialista = true;
+      }
       const parte = (prefixo, v) => {
         const k = [...campos.keys()].find((c) => c === prefixo + rotulo);
         if (k) set(campos.get(k).getName(), v);
@@ -194,12 +202,18 @@
       parte('OUTROS', p.outros ? num(p.outros) : '');
     });
 
+    // legenda do ponto, no alto da coluna de perícias, à esquerda de "TOTAL"
+    if (marcouEspecialista) {
+      pdf.getPage(0).drawCircle({ x: 387.7, y: 669.6, size: 1.9, color: COR_MARCA });
+      pdf.getPage(0).drawText('Especialista (1 PM)', { x: 391.8, y: 667.6, size: 5.8, font: helvI, color: rgb(0.1, 0.1, 0.1) });
+    }
+
     // proficiências e outras características (5 linhas)
     const linhasProf = [];
     const profs = ['Armas simples', 'armaduras leves', ...ficha.proficiencias.map((x) => x.toLowerCase())];
     if (ficha.equipamento && ficha.raca && ficha.raca.id === 'elfo') profs.push('arcos (como armas simples)');
     linhasProf.push(profs.join(', '));
-    linhasProf.push(`Deslocamento ${ficha.deslocamento}m · ${ficha.tamanho}` + (ficha.rd ? ` · RD ${ficha.rd}` : ''));
+    linhasProf.push(`Deslocamento ${dec(ficha.deslocamento)}m · ${ficha.tamanho}` + (ficha.rd ? ` · RD ${ficha.rd}` : ''));
     if (ficha.sentidos.length) linhasProf.push('Sentidos: ' + ficha.sentidos.join(', '));
     if (ficha.magias.length) {
       const porAtr = [...new Set(ficha.magias.map((m) => (m.cd - (m.cdExtra || 0)) + ' (' + R.ABREV[m.atributo] + ')'))];
@@ -209,10 +223,21 @@
       const limite = ficha.multiclasse && ficha.conjuracoes.length ? ficha.conjuracoes.map((c) => `${c.limitePM} PM (${c.classe.nome.toLowerCase()})`).join(', ') : `${ficha.conjuracoes.length ? ficha.conjuracoes[0].limitePM : ficha.limitePM} PM`;
       linhasProf.push(`CD de magia ${porAtr.join(', ')} · limite ${limite}`);
     }
-    linhasProf.push(`Itens vestidos: até ${ficha.limiteVestidos}`);
+    // o limite de itens vestidos é 4 para todo mundo (LB p. 97): só vai para a ficha quando muda
+    if (ficha.limiteVestidos !== 4) linhasProf.push(`Itens vestidos: até ${ficha.limiteVestidos}`);
     const larguraProf = largura('PROFICIÊNCIA 1');
-    const profQuebradas = linhasProf.flatMap((l) => quebrar(limpar(l), helv, 7, larguraProf));
-    profQuebradas.slice(0, 5).forEach((l, i) => set('PROFICIÊNCIA ' + (i + 1), l, 7));
+    // 5 linhas. Primeiro um item por linha; se passar, vira um parágrafo só (itens separados por " · ") e, se
+    // ainda passar, a letra diminui. Cortar perdia "Itens vestidos" e afins.
+    const empacotar = (tam) => quebrar(limpar(linhasProf.join(' · ')), helv, tam, larguraProf);
+    let tamProf = 7;
+    let profQuebradas = linhasProf.flatMap((l) => quebrar(limpar(l), helv, tamProf, larguraProf));
+    for (const tam of [7, 6.5, 6, 5.5]) {
+      if (profQuebradas.length <= 5) break;
+      tamProf = tam;
+      profQuebradas = empacotar(tam);
+    }
+    if (profQuebradas.length > 5) faltando.push('proficiências: ' + (profQuebradas.length - 5) + ' linha(s) não couberam');
+    profQuebradas.slice(0, 5).forEach((l, i) => set('PROFICIÊNCIA ' + (i + 1), l, tamProf));
 
     // habilidades e magias (28 linhas: coluna da esquerda e depois a da direita)
     const ordem = [];
@@ -242,14 +267,14 @@
     }, []);
     let linhasHab = montar('longo');
     if (linhasHab.length > 28) linhasHab = montar('curto');
-    if (linhasHab.length > 28) { linhasHab = linhasHab.slice(0, 27); linhasHab.push('(continua no anexo)'); }
+    if (linhasHab.length > 28) { linhasHab = linhasHab.slice(0, 27); linhasHab.push(opcoes.anexo !== false ? '(continua no anexo)' : '(não coube tudo: gere com o anexo)'); }
     linhasHab.forEach((l, i) => set('HABILIDADES  MAGIAS ' + ordem[i], l, 7));
 
     // equipamento (7 linhas)
     const larguraEq = largura('EQUIPAMENTO 1');
     const itensTxt = ficha.equipamento.itens.map((i) => i.nome + (i.qtd > 1 ? ' x' + i.qtd : '')).join(', ');
     let linhasEq = quebrar(limpar(itensTxt), helv, 7, larguraEq);
-    if (linhasEq.length > 7) { linhasEq = linhasEq.slice(0, 6); linhasEq.push('(lista completa no anexo)'); }
+    if (linhasEq.length > 7) { linhasEq = linhasEq.slice(0, 6); linhasEq.push(opcoes.anexo !== false ? '(lista completa no anexo)' : '(não coube tudo: gere com o anexo)'); }
     linhasEq.forEach((l, i) => set('EQUIPAMENTO ' + (i + 1), l, 7));
     set('pp', dec(ficha.equipamento.dinheiro));
     set('CARGA', `${dec(ficha.carga)}/${ficha.limiteCarga}`);

@@ -115,8 +115,9 @@
       case 'proficiencia': return [{ t: 'proficiencia', v: param }];
       case 'foco-em-arma': return [{ t: 'armaBonus', arma: param, ataque: 2, dano: 0 }];
       case 'aumento-de-atributo': return ATRS.includes(param) ? [{ t: 'atr', a: param, v: 1 }] : [];
-      case 'especializacao-em-arma': return [{ t: 'armaBonus', arma: param, ataque: 0, dano: 2 }];
-      case 'especialista-em-armadura': return [{ t: 'defesa', v: 1, armadura: param }, { t: 'rd', v: 1, armadura: param }];
+      case 'especializacao-em-arma': return [{ t: 'armaBonus', arma: param, ataque: 0, dano: 2, especializacao: true }];
+      case 'mestre-em-arma': return [{ t: 'armaPasso', arma: param, v: 1 }];
+      case 'especialista-em-armadura': return [{ t: 'defesa', v: 1, armadura: param, especialista: true }, { t: 'rd', v: 1, armadura: param, especialista: true }];
       case 'truque-magico': return [{ t: 'magia', id: param, atr: 'int' }];
       // Animais Totêmicos (LB p. 28): a magia do animal, atributo-chave Sabedoria
       case 'totem-espiritual': { const t = D().totens[param]; return t ? [{ t: 'magia', id: t.magia, atr: 'sab', nota: t.nota }] : []; }
@@ -532,7 +533,7 @@
 
   /** Texto curto de um efeito de item, para a ficha. */
   function descreverEfeito(e) {
-    const s = (v) => (v >= 0 ? '+' : '–') + Math.abs(v);
+    const s = (v) => (v >= 0 ? '+' : '–') + String(Math.abs(v)).replace('.', ',');
     switch (e.t) {
       case 'atr': return `${s(e.v)} em ${NOME_ATR[e.a]}`;
       case 'pericia': return `${s(e.v)} em ${nomePericia(e.p)}`;
@@ -541,6 +542,7 @@
       case 'pm': return `${s(e.v)} PM`;
       case 'pv': return `${s(e.v)} PV`;
       case 'desloc': return `${s(e.v)}m de deslocamento`;
+      case 'deslocArmadura': return `${s(e.v)}m de deslocamento`;
       case 'rd': return `redução de dano ${e.v}`;
       case 'carga': return `${s(e.v)} espaços de carga`;
       case 'danoCorpo': return `${s(e.v)} no dano corpo a corpo`;
@@ -614,7 +616,8 @@
   }
   // Tabela 3-3 (LB p. 99): o dano um passo acima
   const PASSO_DANO = { 1: '1d2', '1d2': '1d3', '1d3': '1d4', '1d4': '1d6', '1d6': '1d8', '1d8': '1d10', '2d4': '1d10', '1d10': '1d12', '1d12': '3d6', '2d6': '3d6', '3d4': '3d6', '3d6': '4d6', '4d6': '4d8', '2d8': '3d8', '3d8': '4d8', '4d8': '4d10', '2d10': '3d10', '3d10': '4d10', '4d10': '4d12' };
-  const passoDano = (dados, n) => { let x = dados; for (let k = 0; k < n; k++) x = PASSO_DANO[x] || x; return x; };
+  // arma adaptável ("1d10/1d12"): cada lado sobe o seu passo
+  const passoDano = (dados, n) => String(dados).split('/').map((d) => { let x = d; for (let k = 0; k < n; k++) x = PASSO_DANO[x] || x; return x; }).join('/');
   const passoAlcance = (alcance, v) => { const k = ALCANCES.indexOf(alcance); return k < 0 || !v ? alcance : ALCANCES[Math.min(ALCANCES.length - 1, k + v)]; };
 
   // ---------- pré-requisitos ----------
@@ -783,16 +786,20 @@
     }));
     repetidas.forEach((r) => avisos.push(`${nomePericia(r.p)} foi escolhida duas vezes (${r.de}). Troque uma das escolhas.`));
 
-    // Especialista do ladino (LB p. 49): perícias treinadas em número igual à Int; as escolhidas vão para a
-    // habilidade (tela, PDF e anexo). Escolha que deixou de ser treinada não vale.
+    // Especialista do ladino (LB p. 50): perícias treinadas em número igual à Int; as escolhidas vão para a
+    // habilidade (tela, PDF e anexo) e ficam marcadas na tabela de perícias. Escolha que deixou de ser treinada
+    // ou que passou da Int não vale. Sem a habilidade (outra classe), a lista fica vazia.
     const qtdEspecialista = Math.max(0, atributos.int);
-    const especialistaEscolhidas = E['classe:especialista'] || [];
-    const especialistas = especialistaEscolhidas.filter((p) => treinadas.includes(p)).slice(0, qtdEspecialista);
     const fonteEspecialista = fontes.find((f) => f.habId === 'especialista' && f.classeId === 'ladino');
+    const especialistaEscolhidas = fonteEspecialista ? [...new Set(E['classe:especialista'] || [])] : [];
+    const especialistasTreinadas = especialistaEscolhidas.filter((p) => treinadas.includes(p));
+    const especialistas = especialistasTreinadas.slice(0, qtdEspecialista);
     if (fonteEspecialista) {
       fonteEspecialista.especialistas = especialistas;
       if (especialistas.length) fonteEspecialista.resumo = `${fonteEspecialista.resumo} (${especialistas.map(nomePericia).join(', ')})`;
       especialistaEscolhidas.filter((p) => !treinadas.includes(p)).forEach((p) => avisos.push(`Especialista: ${nomePericia(p)} não é mais treinada e saiu da lista. Escolha outra no passo Perícias.`));
+      const sobra = especialistasTreinadas.slice(qtdEspecialista);
+      if (sobra.length) avisos.push(`Especialista: com Inteligência ${qtdEspecialista} são ${qtdEspecialista} perícias; ${sobra.map(nomePericia).join(', ')} ficou de fora. Ajuste no passo Perícias.`);
     }
 
     // armadura e escudo vestidos
@@ -814,6 +821,24 @@
     // efeitos que dependem da armadura vestida
     const condicaoOk = (e) => !(e.semPesada && pesada) && !(e.soPesada && !pesada) && !(e.comArmadura && !armadura) && !(e.armadura && !(armadura && armadura.ref === e.armadura));
     for (let i = efeitos.length - 1; i >= 0; i--) if (!condicaoOk(efeitos[i])) efeitos.splice(i, 1);
+    // Encouraçado: o bônus aumenta em +2 para cada outro poder que tenha Encouraçado como pré-requisito (LB p. 87)
+    {
+      const iEnc = efeitos.findIndex((e) => e.t === 'defesa' && e.fonte && e.fonte.poder && e.fonte.poder.id === 'encouracado');
+      if (iEnc >= 0) {
+        const preReqDe = (id) => ((d.poderesPorId[id] || d.classes.map((c) => c.poderesClassePorId[id]).find(Boolean) || {}).preRequisito || '');
+        const dependentes = fontes.filter((f) => f.tipo === 'poder' && f.poder && /Encouraçado/.test(preReqDe(f.poder.id))).length;
+        if (dependentes) efeitos[iEnc] = { ...efeitos[iEnc], v: efeitos[iEnc].v + 2 * dependentes };
+      }
+    }
+    // Equipamento Padrão: empunhando a arma de Especialização em Arma e vestindo a armadura de Especialista em
+    // Armadura, os dois poderes dobram (LB p. 62). A ficha supõe a arma em punho e avisa.
+    const armasEspecializadas = efeitos.filter((e) => e.t === 'armaBonus' && e.especializacao).map((e) => e.arma);
+    const armaEspNaMao = eq.itens.find((i) => i.categoria === 'arma' && i.dados && armasEspecializadas.includes(i.dados.id));
+    const equipamentoPadrao = efeitos.some((e) => e.t === 'equipamentoPadrao') && armaEspNaMao && efeitos.some((e) => e.especialista);
+    if (equipamentoPadrao) {
+      efeitos.forEach((e, k) => { if (e.especialista) efeitos[k] = { ...e, v: e.v * 2, fonte: { ...e.fonte, nome: `${e.fonte.nome} ×2 (Equipamento Padrão, empunhando ${armaEspNaMao.nome.toLowerCase()})` } }; });
+      efeitos.forEach((e, k) => { if (e.t === 'armaBonus' && e.especializacao) efeitos[k] = { ...e, dano: e.dano * 2 }; });
+    }
 
     // carga (LB p. 97)
     const forca = atributos.for;
@@ -857,6 +882,8 @@
       efeitos.filter((e) => e.t === 'somaAtrPericia' && e.p === p.id).forEach((e) => { outros += atributos[e.a]; det.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v: atributos[e.a] }); });
       if (['fortitude', 'reflexos', 'vontade'].includes(p.id)) {
         efeitos.filter((e) => e.t === 'resist').forEach((e) => { outros += e.v; det.push({ de: e.fonte.nome, v: e.v }); });
+        const solidez = escudo && efeitos.find((e) => e.t === 'solidez');
+        if (solidez) { const v = escudo.dados.defesa + somar('escudoBonus') + ((escudo.mods || {}).defesa || 0); if (v) { outros += v; det.push({ de: `${solidez.fonte.nome} (${escudo.nome})`, v }); } }
       }
       if (penArmadura && p.penalidadeArmadura) { outros += penArmadura; det.push({ de: 'Penalidade de armadura', v: penArmadura }); }
       else if (penNaoProf && ['for', 'des'].includes(a)) { outros += penNaoProf; det.push({ de: 'Armadura/escudo sem proficiência', v: penNaoProf }); }
@@ -920,14 +947,30 @@
       efeitos.filter((e) => e.t === 'pm').forEach((e) => { total += e.v; pmDet.push({ de: e.fonte.nome, v: e.v }); });
       efeitos.filter((e) => e.t === 'pmNivel').forEach((e) => { const v = e.v * nivelDoEfeito(e); total += v; pmDet.push({ de: e.fonte.nome, v }); });
       efeitos.filter((e) => e.t === 'pmMeioNivel').forEach((e) => { const v = e.v * Math.floor(nivel / 2); if (v) { total += v; pmDet.push({ de: e.fonte.nome, v }); } });
-      efeitos.filter((e) => e.t === 'pmAtr').forEach((e) => { total += atributos[e.a]; pmDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v: atributos[e.a] }); });
+      const atrsNosPM = new Set(conjuracoes.map((x) => x.atr));
+      efeitos.filter((e) => e.t === 'pmAtr').forEach((e) => {
+        if (atrsNosPM.has(e.a)) return; // "um clérigo/druida não soma duas vezes sua Sabedoria aos pontos de mana"
+        atrsNosPM.add(e.a);
+        total += atributos[e.a]; pmDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v: atributos[e.a] });
+      });
       pm = Math.max(0, total);
     }
 
     // Defesa (LB p. 71)
+    // bônus que somam um atributo na Defesa (Insolência, Roupa de Bobo). Um mesmo atributo não soma duas vezes
+    // na mesma característica (LB p. 183: "um bucaneiro/nobre não soma duas vezes seu Carisma na Defesa")
+    const somasDeAtributo = (atrBase) => {
+      const porAtr = {};
+      const guardar = (a, v, de) => { if (a === atrBase || !v) return; if (!porAtr[a] || v > porAtr[a].v) porAtr[a] = { v, de: `${de} (${ABREV[a]})` }; };
+      if (!pesada) efeitos.filter((e) => e.t === 'defesaAtrLimitado').forEach((e) => guardar(e.a, Math.max(0, Math.min(atributos[e.a], nivel)), e.fonte.nome));
+      efeitos.filter((e) => e.t === 'defesaSomaAtr').forEach((e) => guardar(e.a, atributos[e.a], e.fonte.nome));
+      return Object.values(porAtr);
+    };
+    const somaCom = (a) => (a ? atributos[a] : 0) + somasDeAtributo(a).reduce((s, x) => s + x.v, 0);
     let atrDef = 'des';
+    // Autoconfiança e afins: usa o outro atributo se a Defesa final ficar maior
     const alternativo = efeitos.find((e) => e.t === 'defesaAtrAlternativo');
-    if (alternativo && atributos[alternativo.a] > atributos.des) atrDef = alternativo.a;
+    if (alternativo && somaCom(alternativo.a) > somaCom('des')) atrDef = alternativo.a;
     let valorAtrDef = atributos[atrDef];
     if (pesada) {
       // armadura pesada não soma atributo, salvo Armadura Brilhante (Car)
@@ -941,13 +984,8 @@
     let defOutros = 0;
     const defDet = [];
     efeitos.filter((e) => e.t === 'defesa').forEach((e) => { defOutros += e.v; defDet.push({ de: e.fonte.nome, v: e.v }); });
-    efeitos.filter((e) => e.t === 'defesaAtrLimitado').forEach((e) => {
-      if (pesada) return;
-      const v = Math.max(0, Math.min(atributos[e.a], nivel));
-      if (v) { defOutros += v; defDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v }); }
-    });
-    // Roupa de Bobo: soma Carisma na Defesa (LB p. 286)
-    efeitos.filter((e) => e.t === 'defesaSomaAtr').forEach((e) => { const v = atributos[e.a]; if (v) { defOutros += v; defDet.push({ de: `${e.fonte.nome} (${ABREV[e.a]})`, v }); } });
+    // Insolência (limitada pelo nível, sem armadura pesada) e Roupa de Bobo (LB p. 286), cada atributo uma vez
+    somasDeAtributo(atrDef).forEach((x) => { defOutros += x.v; defDet.push(x); });
     const defesa = { total: 10 + valorAtrDef + bonusArmadura + bonusEscudo + defOutros, atributo: atrDef, valorAtributo: valorAtrDef, armadura: bonusArmadura, escudo: bonusEscudo, outros: defOutros, detalhes: defDet, nomeArmadura: armadura && armadura.nome, nomeEscudo: escudo && escudo.nome, penalidade: penArmadura };
 
     // deslocamento (LB p. 71)
@@ -955,6 +993,8 @@
     let deslocamento = baseDesl + somar('desloc');
     const semReducao = tem('semReducaoArmadura');
     if (pesada && !semReducao && !tem('semReducaoArmaduraPesada')) deslocamento -= 3;
+    // cota de anéis: –1,5m que, como a de armadura pesada, não vale para quem ignora redução por armadura (LB p. 108)
+    if (!semReducao) deslocamento += somar('deslocArmadura');
     if (sobrecarregado && !semReducao) deslocamento -= 3;
 
     // ataques
@@ -966,6 +1006,7 @@
     const danoAtrLim = efeitos.filter((e) => e.t === 'danoAtrLimitado');
     const arcosSimples = tem('arcosSimples');
     const acuidade = tem('acuidade');
+    const arremessoPotente = tem('arremessoPotente');
     const penMarcialExotica = somar('penalidadeMarcialExotica');
     const extrasCorpo = efeitos.filter((e) => e.t === 'danoExtraCorpo').map((e) => e.texto);
     const luta = pericia('luta');
@@ -980,11 +1021,18 @@
       const leveOuAgil = w.empunhadura === 'leve' || props.includes('agil');
       const podeDes = !distancia && (props.includes('ligeira') || (acuidade && leveOuAgil));
       if (podeDes && atributos.des > atributos.for) { atrAtaque = 'des'; if (acuidade && leveOuAgil) atrDano = 'des'; }
+      // Acuidade com Arma vale também para armas de arremesso: Des no ataque e no dano (LB p. 84)
+      if (acuidade && arremesso && atributos.des > atributos.for) atrDano = 'des';
+      // Arremesso Potente: For em vez de Des no ataque com arma de arremesso (LB p. 84)
+      if (arremesso && arremessoPotente && atributos.for > atributos[atrAtaque]) atrAtaque = 'for';
       const pericia_ = distancia ? pontaria : luta;
       let teste = pericia_.total - atributos[pericia_.atributo] + atributos[atrAtaque];
       const notas = [];
       teste += ataqueGeral;
-      const proficiente = w.proficiencia === 'simples' || w.proficiencia === 'natural' || prof.has(w.proficiencia) || prof.has(w.id) || (arcosSimples && i.dados.arco);
+      let proficiente = w.proficiencia === 'simples' || w.proficiencia === 'natural' || prof.has(w.proficiencia) || prof.has(w.id) || (arcosSimples && i.dados.arco);
+      // espada bastarda, machado anão e sabre élfico: sem a proficiência exótica, servem como arma marcial de duas mãos
+      const soDuasMaos = !proficiente && props.includes('marcialDuasMaos') && prof.has('marcial');
+      if (soDuasMaos) { proficiente = true; notas.push('só com as duas mãos (como arma marcial)'); }
       if (!proficiente) { teste -= 5; notas.push('não proficiente –5'); }
       if (penMarcialExotica && (w.proficiencia === 'marcial' || w.proficiencia === 'exotica') && !(arcosSimples && w.arco)) { teste += penMarcialExotica; notas.push('Primitivo –5'); }
       if (props.includes('desbalanceada')) { teste -= 2; notas.push('desbalanceada –2'); }
@@ -999,7 +1047,7 @@
       });
       efeitos.filter((e) => e.t === 'armaBonus' && e.arma === w.id).forEach((e) => { teste += e.ataque || 0; danoBonus += e.dano || 0; });
       // poderes com bônus para um tipo de arma (Estilo de Disparo, Precisão Letal…)
-      const tipoArma = { todas: true, disparo: distancia && !arremesso, duasMaos: !distancia && w.empunhadura === 'duas', alongada: props.includes('alongada'), arremesso, exotica: w.proficiencia === 'exotica', umaMaoCorpo: !distancia && !i.natural && (w.empunhadura === 'leve' || w.empunhadura === 'uma'), natural: !!i.natural };
+      const tipoArma = { todas: true, disparo: distancia && !arremesso, duasMaos: !distancia && (w.empunhadura === 'duas' || soDuasMaos), alongada: props.includes('alongada'), arremesso, exotica: w.proficiencia === 'exotica', umaMaoCorpo: !distancia && !i.natural && (w.empunhadura === 'leve' || w.empunhadura === 'uma'), natural: !!i.natural };
       let margemPoderes = 0;
       efeitos.filter((e) => e.t === 'armaCond').forEach((e) => {
         const nome = e.fonte ? e.fonte.nome : '';
@@ -1019,7 +1067,13 @@
       teste += mods.ataque || 0;
       danoBonus += mods.dano || 0;
       const extras = [...(mods.extra || []), ...(distancia ? [] : extrasCorpo)];
-      const dano = (mods.danoBase || w.dano) + (danoBonus ? (danoBonus > 0 ? '+' : '') + danoBonus : '') + extras.map((x) => '+' + x.split(' ')[0]).join('');
+      // Mestre em Arma: o dano da arma escolhida aumenta um passo (LB p. 62)
+      const passosArma = efeitos.filter((e) => e.t === 'armaPasso' && e.arma === w.id).reduce((s, e) => s + e.v, 0);
+      // usada com as duas mãos por não ter a proficiência exótica: vale o dano de duas mãos da arma adaptável
+      const danoArma = soDuasMaos && /\//.test(w.dano) ? w.dano.split('/')[1] : w.dano;
+      const dadosBase = passoDano(mods.danoBase || danoArma, passosArma);
+      efeitos.filter((e) => e.t === 'armaPasso' && e.arma === w.id).forEach((e) => notas.push(`${e.fonte.nome}: dano +1 passo; 2 PM rerola o ataque`));
+      const dano = dadosBase + (danoBonus ? (danoBonus > 0 ? '+' : '') + danoBonus : '') + extras.map((x) => '+' + x.split(' ')[0]).join('');
       extras.filter((x) => / /.test(x)).forEach((x) => notas.push('+' + x));
       (mods.notas || []).forEach((n) => notas.push(n));
       let critico = w.critico || 'x2';
@@ -1027,12 +1081,15 @@
       if (margemPoderes) critico = aumentarMargem(critico, margemPoderes);
       if (critMais && (!distancia || arremesso)) critico = aumentarMultiplicador(critico, critMais);
       if (mods.mult) critico = aumentarMultiplicador(critico, mods.mult);
-      if (props.includes('arremessavel')) notas.push(`arremesso: Pontaria ${sinal(pontaria.total - atributos[pontaria.atributo] + atributos.des + ataqueGeral + (mods.ataque || 0))}`);
+      if (props.includes('arremessavel')) {
+        const atrArr = arremessoPotente && atributos.for > atributos.des ? 'for' : 'des';
+        notas.push(`arremesso: Pontaria ${sinal(pontaria.total - atributos[pontaria.atributo] + atributos[atrArr] + ataqueGeral + (mods.ataque || 0))}${atrArr === 'for' ? ' (For, Arremesso Potente)' : ''}${acuidade && atributos.des > atributos.for ? ', dano com Des (Acuidade)' : ''}`);
+      }
       return {
         nome: i.nome, teste, testeTexto: sinal(teste), dano, critico, alcance: passoAlcance(w.alcance, mods.alcance) || '—',
         tipo: mods.tipo || w.tipo || '', espacos: i.espacosUn, notas, distancia, chave: i.chave,
         // partes da conta, para as formas de ataque refazerem o cálculo
-        base: { dados: mods.danoBase || w.dano, bonus: danoBonus, extras, atrAtaque, atrDano, corpo: !distancia, distancia, arremesso: arremesso || props.includes('arremessavel'), tipo: mods.tipo || w.tipo || '', leveOuAgil, magica: !!(mods.ataque || mods.dano || i.magico) },
+        base: { dados: dadosBase, bonus: danoBonus, extras, atrAtaque, atrDano, corpo: !distancia, distancia, arremesso: arremesso || props.includes('arremessavel'), tipo: mods.tipo || w.tipo || '', leveOuAgil, magica: !!(mods.ataque || mods.dano || i.magico) },
       };
     });
 
@@ -1049,7 +1106,7 @@
     conjuracoes.forEach((cj, i) => {
       const c = cj.classe;
       cj.lista = listaDeMagiasDaClasse(estado, c, cj.circuloMax);
-      cj.qtd = magiasDaClasseNoNivel(c, cj.nivel) + (c.id === 'mago' && tradicao && tradicao.tradicao.magiasExtras ? tradicao.tradicao.magiasExtras : 0) + daConjuracao('magiasExtras', cj, i);
+      cj.qtd = magiasDaClasseNoNivel(c, cj.nivel) + (c.id === 'mago' && tradicao && tradicao.tradicao.magiasExtras ? (tradicao.tradicao.magiasExtras === 'circulo' ? cj.circuloMax : tradicao.tradicao.magiasExtras) : 0) + daConjuracao('magiasExtras', cj, i);
       cj.foraPermitidas = daConjuracao('magiasForaLista', cj, i);
       cj.cd = cdBase + atributos[cj.atr] + (c.magias.tipo === 'arcana' ? cdArcana : 0) + cdFortalecida + cdTodas;
       // de onde vem cada parte da CD e do limite, para a ficha explicar a conta
@@ -1110,9 +1167,10 @@
       magiasConhecidas.push({ id: e.id, nome: m.nome, circulo: m.circulo || 1, custo: CUSTO_CIRCULO[m.circulo || 1], atributo: e.atr, cd: cdBase + atributos[e.atr] + (arcanaFonte ? cdArcana : 0) + cdFortalecida + cdTodas, de: e.fonte.nome, magia: m, concedida: true, nota: e.nota || null });
     });
     const cdVontade = efeitos.find((e) => e.t === 'cdVontadeAtr');
-    // servo abissal (Tradição Abissal, segredo aprimorado no 5º nível de mago, LB p. 55): –1 PM nas magias
+    // servo abissal (Tradição Abissal, LB p. 55): –1 PM nas magias. É o segredo aprimorado, que vem do poder de mago
+    // Segredo Aprimorado (LB p. 54), não do nível
     const cjMago = conjuracoes.find((x) => x.classe.id === 'mago');
-    const servoAbissal = tradicao && tradicao.tradicao.id === 'abissal' && cjMago && cjMago.nivel >= 5;
+    const servoAbissal = tradicao && tradicao.tradicao.id === 'abissal' && cjMago && fontes.some((f) => f.tipo === 'poder' && f.poder && f.poder.id === 'segredo-aprimorado');
     const reducoes = efeitos.filter((e) => e.t === 'custoMagias');
     /** CD e custo de uma magia para este personagem: Santo Otto soma Car nas magias de Vontade (LB p. 44),
      *  reduções de custo não acumulam, salvo as que dizem que sim, e nada custa menos de 1 PM (LB p. 183). */

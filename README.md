@@ -10,6 +10,7 @@ Abra o `index.html` num navegador atual (testado no Edge). Não precisa instalar
 
 - O progresso fica salvo no próprio navegador.
 - **Salvar** (no topo) baixa a ficha num arquivo `.json`; **Abrir** carrega esse arquivo, em qualquer computador.
+- Há dois temas: o claro (o papel da ficha oficial) e o noturno. O app segue o modo do sistema; o botão de lua/sol no canto do topo troca, e a escolha fica salva no navegador. Voltar ao mesmo modo do sistema apaga a escolha, e o app volta a seguir o sistema. Impresso, sai sempre no claro.
 - No último passo, **Baixar PDF editável** gera a ficha oficial preenchida. Os campos continuam editáveis em qualquer leitor de PDF. Se quiser, o PDF ganha páginas de anexo com o texto completo das habilidades, do santo ou da tradição, da origem, dos poderes, das magias e a lista de itens.
 
 ## O que cobre
@@ -48,7 +49,9 @@ Abra o `index.html` num navegador atual (testado no Edge). Não precisa instalar
 
 - As **distinções** da Dragão Brasil ainda não estão no app.
 - Companheiro animal, familiar, forma selvagem e outros poderes que criam fichas à parte entram só como texto.
-- Alguns efeitos são situacionais e entram na ficha só como texto, sem conta: Foco em Perícia e afins. Os que mudam ataque ou dano (Fúria, Ataque Furtivo e outros) viram formas de ataque no passo Ataques. As perícias do Especialista do ladino (tantas quanto a Int) são marcadas no passo Perícias e aparecem na revisão e no anexo do PDF; o bônus delas é gastar 1 PM para dobrar o treino num teste, então o valor da perícia na ficha não muda. Ataque Preciso e Estilo de Uma Arma dependem de a outra mão estar vazia: aparecem como nota no ataque. O bônus do Estilo de Arremesso numa arma arremessável (adaga, lança, machadinha) também é nota, porque só vale quando ela é arremessada.
+- Alguns efeitos são situacionais e entram na ficha só como texto, sem conta: Foco em Perícia e afins. Os que mudam ataque ou dano (Fúria, Ataque Furtivo e outros) viram formas de ataque no passo Ataques. As perícias do Especialista do ladino (tantas quanto a Int) são marcadas no passo Perícias. Elas aparecem com a etiqueta "especialista" na tabela de perícias e no painel lateral, na revisão e no anexo. Na ficha em PDF, ganham um ponto ao lado do nome, com a legenda "Especialista (1 PM)" no alto da coluna, porque a ficha oficial não tem campo para isso. O bônus delas é gastar 1 PM para dobrar o treino num teste, então o valor da perícia na ficha não muda. Ataque Preciso e Estilo de Uma Arma dependem de a outra mão estar vazia: aparecem como nota no ataque. O bônus do Estilo de Arremesso numa arma arremessável (adaga, lança, machadinha) também é nota, porque só vale quando ela é arremessada.
+- Espada bastarda, machado anão e sabre élfico sem a proficiência com armas exóticas: quem tem armas marciais usa a arma com as duas mãos, sem o –5 e com o dano de duas mãos (LB p. 103, 105 e 106). O ataque traz a nota "só com as duas mãos".
+- Ainda não têm conta: o Aspecto da Primavera (escolher magias de Carisma com –1 PM), os familiares do mago e os poderes que dão ataques extras na rodada além de Emboscar, Ataque Extra e Frenesi (Ambidestria, Estilo de Duas Armas, Ataque com Escudo, Arremesso Múltiplo e afins). Eles aparecem só como texto da habilidade.
 - As duas perícias do Amnésico são "à escolha do mestre": o app deixa marcar, mas o mestre decide.
 - O Amnésico tem também uma escolha **opcional** de "proficiências do passado" (armaduras pesadas, escudos, armas marciais ou exóticas, ou uma arma específica, como o martelo de batalha). O livro não dá proficiências a essa origem (LB p. 64): a escolha existe para o mestre que decidir que o treinamento esquecido as inclui. Vazia, não vira pendência. Marcada, vale como qualquer proficiência: tira a penalidade de armadura não proficiente e o –5 no ataque, libera a brunea no equipamento inicial e cumpre pré-requisitos. O anexo do PDF a lista como decisão do mestre. A proficiência com uma única arma marcial não dá a arma marcial inicial, que o livro reserva a quem tem o grupo inteiro (LB p. 95).
 - Nas formas de ataque, "aliado" é "criatura amistosa" (o livro não diz se Bênção e Oração afetam quem as lança): o app as mostra nas armas de quem as conhece e também como situação "de um aliado"; o mestre decide.
@@ -100,6 +103,8 @@ node ferramentas/embutir-ficha.mjs          # refaz js/ficha-modelo.js a partir 
 node ferramentas/embutir-fontes.mjs         # refaz css/fontes.css a partir de assets/fontes/
 ```
 
+Cores: toda cor da interface sai dos tokens no topo de `css/estilo.css` (`:root`); o tema noturno é o bloco `:root[data-tema='escuro']`, que só troca valores. O `<head>` do `index.html` põe `data-tema` antes de pintar, para não piscar; `aplicarTema()` em `js/app.js` cuida do botão e de mudanças no sistema. Cor nova entra como token nos dois blocos, nunca direto numa regra. No celular e em telas de toque, os controles têm 44px; os pequenos dentro de listas e tabelas ganham só a área de toque (um `::after` transparente).
+
 `gerar-dados.mjs` lê os livros convertidos para Markdown (pasta `references` com `livro-basico/` e `suplementos/`), que não fazem parte deste repositório.
 
 ## Créditos
@@ -108,3 +113,4 @@ node ferramentas/embutir-fontes.mjs         # refaz css/fontes.css a partir de a
 - Ficha editável: Diemis Kist para o Movimento RPG.
 - [pdf-lib](https://github.com/Hopding/pdf-lib), licença MIT (`js/vendor/pdf-lib-LICENSE.md`).
 - Fontes Cinzel e Alegreya Sans, SIL Open Font License 1.1 (`assets/fontes/`).
+- Ícones [Kubai Icons](https://icons.kubai.design/) (estilo linear, duas cores), licença MIT (`assets/LICENSE-kubai-icons.txt`). Ficam em `js/app.js` (`IC`): a cor escura é `currentColor` e a clara vem de `--ic-claro` no CSS.

@@ -93,7 +93,8 @@
       atributos: 'For +3, Con +2, Int –2, Sab –1, Car –1',
       efeitos: [{ t: 'atr', a: 'for', v: 3 }, { t: 'atr', a: 'con', v: 2 }, { t: 'atr', a: 'int', v: -2 }, { t: 'atr', a: 'sab', v: -1 }, { t: 'atr', a: 'car', v: -1 }],
       habilidades: {
-        grandao: { resumo: 'Tamanho Grande; soma For nos PV; armas normais ou aumentadas', efeitos: [{ t: 'tamanho', v: 'Grande' }, { t: 'pvAtr', a: 'for' }] },
+        // tamanho Grande: –2 em Furtividade e +2 em manobras (Tabela 1-17, LB p. 71)
+        grandao: { resumo: 'Tamanho Grande (–2 em Furtividade, +2 em manobras); soma For nos PV; armas normais ou aumentadas', efeitos: [{ t: 'tamanho', v: 'Grande' }, { t: 'pvAtr', a: 'for' }, { t: 'pericia', p: 'furtividade', v: -2 }] },
         primitivo: { resumo: '–5 em Diplomacia, Intuição, Ofício e ataques com armas marciais/exóticas', efeitos: [{ t: 'pericia', p: 'diplomacia', v: -5 }, { t: 'pericia', p: 'intuicao', v: -5 }, { t: 'pericia', p: 'oficio', v: -5 }, { t: 'penalidadeMarcialExotica', v: -5 }] },
       },
     },
@@ -400,7 +401,8 @@
   const tradicoes = {
     abissal: { resumo: 'Imune a medo; 1 PM: aura nefasta (inimigos –2 em resistências)' },
     elemental: { resumo: 'RD 5 contra o tipo escolhido; +1 na CD das magias desse tipo', escolhas: [{ id: 'elemento', tipo: 'opcao', opcoes: ['ácido', 'eletricidade', 'fogo', 'frio'], rotulo: 'Tipo de dano da tradição' }] },
-    erudita: { resumo: '+1 magia inicial; só lança magias memorizadas', magiasExtras: 1 },
+    // segredo básico: uma magia a mais no início e mais uma de cada círculo novo (LB p. 55)
+    erudita: { resumo: '+1 magia no início e +1 a cada círculo novo; só lança magias memorizadas', magiasExtras: 'circulo' },
     onirica: { resumo: 'Movimento + 1 PM: aura onírica (+2 na CD de magias de Vontade)' },
     rustica: { resumo: 'Usa até dois catalisadores por magia; precisa do fetiche' },
     primal: { resumo: '+1 PM: +2 na CD da magia (+2 PM: +4 contra humanoides)' },
@@ -479,6 +481,8 @@
     fanatico: [{ t: 'semReducaoArmaduraPesada' }],
     inexpugnavel: [{ t: 'resist', v: 2, soPesada: true }],
     'acuidade-com-arma': [{ t: 'acuidade' }],
+    // For em vez de Des no ataque com armas de arremesso (LB p. 84)
+    'arremesso-potente': [{ t: 'arremessoPotente' }],
   };
   // Poderes que pedem um parâmetro
   const poderesParametro = {
@@ -516,6 +520,10 @@
     etiqueta: [{ t: 'pericia', p: 'diplomacia', v: 2 }, { t: 'pericia', p: 'nobreza', v: 2 }],
     pajem: [{ t: 'pericia', p: 'diplomacia', v: 2 }],
     'especializacao-em-armadura': [{ t: 'rd', v: 5, soPesada: true }],
+    // cavaleiro (LB p. 40) e soldado (LB p. 62): com escudo, o bônus de Defesa dele soma nas resistências
+    solidez: [{ t: 'solidez' }],
+    // soldado (LB p. 62): dobra Especialização em Arma e Especialista em Armadura juntos
+    'equipamento-padrao': [{ t: 'equipamentoPadrao' }],
     'conhecimento-magico': aprendeMagias(2),
     'aspecto-do-inverno': aprendeMagias(1, 1),
     'aspecto-do-outono': aprendeMagias(1, 1),
@@ -554,10 +562,12 @@
     lanca: ['arremessavel'], machadinha: ['arremessavel'],
     azagaia: ['arremesso'], arpao: ['arremesso'], rede: ['arremesso'],
     'arco-longo': ['somaFor'], 'arco-de-guerra': ['somaFor', 'desbalanceada'], funda: ['somaFor'],
-    cimitarra: ['agil'], florete: ['agil'], rapieira: ['agil'], 'sabre-elfico': ['agil'], chicote: ['agil'], 'corrente-de-espinhos': ['agil', 'dupla'],
+    cimitarra: ['agil'], florete: ['agil'], rapieira: ['agil'], 'sabre-elfico': ['agil', 'marcialDuasMaos'], chicote: ['agil'], 'corrente-de-espinhos': ['agil', 'dupla'],
     'maca-de-guerra': ['desbalanceada'], marrao: ['desbalanceada'],
     alabarda: ['alongada'], 'bico-de-corvo': ['alongada'], 'lanca-montada': ['alongada'], 'martelo-longo': ['alongada'], pique: ['alongada'],
     bordao: ['dupla'],
+    // exóticas que qualquer um com armas marciais usa com as duas mãos (LB p. 103, 105 e 106)
+    'espada-bastarda': ['marcialDuasMaos'], 'machado-anao': ['marcialDuasMaos'],
   };
   const arcos = ['arco-curto', 'arco-longo', 'arco-de-guerra'];
 
@@ -584,15 +594,18 @@
    */
   const per = (p, v) => ({ t: 'pericia', p, v });
   const efeitosItens = {
+    // armaduras com efeito próprio (LB p. 108)
+    'armadura-acolchoada': { uso: 'armadura', efeitos: [per('fortitude', 2)] },
+    'cota-de-aneis': { uso: 'armadura', efeitos: [{ t: 'deslocArmadura', v: -1.5 }] },
     // vestuário (LB p. 115–116)
-    'andrajos-de-aldeao': { uso: 'vestido', notas: ['+2 em Investigação para interrogar; –2 em perícias de Carisma contra quem se importa com classe social'] },
+    'andrajos-de-aldeao': { uso: 'vestido', pericia: 'investigacao', parcial: 'para interrogar', notas: ['+2 em Investigação para interrogar; –2 em perícias de Carisma contra quem se importa com classe social'] },
     bandana: { uso: 'vestido', pericia: 'intimidacao', efeitos: [per('intimidacao', 1)] },
     'botas-de-camurca': { uso: 'vestido', pericia: 'acrobacia', efeitos: [per('acrobacia', 1)] },
     'botas-reforcadas': { uso: 'vestido', notas: ['+1,5m de deslocamento quando terreno difícil o reduz'] },
     'camisa-bufante': { uso: 'vestido', pericia: 'atuacao', efeitos: [per('atuacao', 1)] },
     'capa-esvoacante': { uso: 'vestido', pericia: 'enganacao', efeitos: [per('enganacao', 1)] },
     'capa-pesada': { uso: 'vestido', pericia: 'fortitude', efeitos: [per('fortitude', 1)] },
-    'casaco-longo': { uso: 'vestido', efeitos: [{ t: 'penArmadura', v: -2 }], notas: ['+5 em Fortitude contra frio'] },
+    'casaco-longo': { uso: 'vestido', pericia: 'fortitude', parcial: 'contra frio', efeitos: [{ t: 'penArmadura', v: -2 }], notas: ['+5 em Fortitude contra frio'] },
     'chapeu-de-mago': { uso: 'vestido', efeitos: [{ t: 'pm', v: 1, classe: 'mago' }], notas: ['o +1 PM só vale com pelo menos 1 nível de mago'] },
     'colar-de-cristal': { uso: 'vestido', efeitos: [{ t: 'pm', v: 1 }], notas: ['funciona depois de um dia de uso'] },
     'elmo-leve': { uso: 'vestido', notas: ['fortificação leve (25%)'] },
@@ -602,7 +615,7 @@
     'gorro-de-ervas': { uso: 'vestido', pericia: 'vontade', efeitos: [per('vontade', 1)] },
     'luva-de-pelica': { uso: 'vestido', pericia: 'ladinagem', efeitos: [per('ladinagem', 1)] },
     manopla: { uso: 'vestido', notas: ['ataques desarmados causam dano letal'] },
-    'manto-camuflado': { uso: 'vestido', notas: ['+2 em Furtividade no terreno do manto'] },
+    'manto-camuflado': { uso: 'vestido', pericia: 'furtividade', parcial: 'no terreno do manto', notas: ['+2 em Furtividade no terreno do manto'] },
     'manto-eclesiastico': { uso: 'vestido', pericia: 'religiao', efeitos: [per('religiao', 1)] },
     'robe-de-mago': { uso: 'vestido', pericia: 'misticismo', efeitos: [per('misticismo', 1)] },
     rondel: { uso: 'vestido', efeitos: [{ t: 'defesa', v: 1 }, { t: 'ataque', v: -2, semProf: 'pesada' }] },
@@ -611,11 +624,14 @@
     'traje-da-corte': { uso: 'vestido', notas: ['sem ele, –5 em perícias de Carisma em bailes e palácios'] },
     'traje-de-viajante': { uso: 'sem' },
     'veste-de-seda': { uso: 'vestido', pericia: 'reflexos', efeitos: [per('reflexos', 1)] },
-    // equipamento de aventura (LB p. 110)
+    // equipamento de aventura (LB p. 110–111)
     mochila: { uso: 'vestido', efeitos: [{ t: 'carga', v: 2 }] },
+    'bandoleira-de-pocoes': { uso: 'vestido', notas: ['saca itens alquímicos e poções como ação livre'] },
+    'organizador-de-pergaminhos': { uso: 'vestido', notas: ['saca pergaminhos como ação livre'] },
     // ferramentas (LB p. 114–115)
     'maleta-de-medicamentos': { uso: 'empunhado', ferramenta: 'cura' },
-    'instrumentos-de-oficio': { uso: 'empunhado', ferramenta: 'oficio' },
+    // o Ofício vem do item (instrumentos de cozinheiro, de armeiro…): é o parâmetro, e Aprimorado soma nele
+    'instrumentos-de-oficio': { uso: 'empunhado', ferramenta: 'param', parametro: { rotulo: 'Ofício', opcoes: ['alquimista', 'armeiro', 'artesão', 'alfaiate', 'cozinheiro', 'escriba', 'marinheiro', 'ourives', 'pedreiro', 'fazendeiro', 'pescador', 'estalajadeiro', 'pintor'].map((o) => 'oficio:' + o) } },
     'colecao-de-livros': { uso: 'outro', ferramenta: 'param', parametro: { rotulo: 'Assunto', opcoes: ['conhecimento', 'guerra', 'misticismo', 'nobreza', 'religiao'] }, efeitos: [per('param', 1)] },
     'ferramentas-de-ladrao': { uso: 'empunhado', ferramenta: 'ladinagem', parcial: 'para abrir fechaduras e sabotar' },
     'estojo-de-disfarces': { uso: 'outro', ferramenta: 'enganacao', parcial: 'para disfarce' },
@@ -668,8 +684,8 @@
     'cabana-viva': { uso: 'outro' },
     'caldeirao-da-fartura': { uso: 'outro', espacos: 5 },
     'caneca-da-partilha': { uso: 'outro' },
-    'carapaca-demoniaca': { base: 'armadura-completa', armadura: { defesa: 4 }, efeitos: [{ t: 'danoExtraCorpo', texto: '1d8 de trevas' }] },
-    'cetro-ardente': { uso: 'empunhado' },
+    'carapaca-demoniaca': { base: 'armadura-completa', melhorias: ['macabro'], armadura: { defesa: 4 }, efeitos: [{ t: 'danoExtraCorpo', texto: '1d8 de trevas' }] },
+    'cetro-ardente': { base: 'cetro-elemental', melhorias: ['energetico'], uso: 'empunhado', notas: ['quem falha na resistência contra sua magia de fogo fica em chamas (2d6 por rodada)'] },
     'chave-mestra': { ...A('adaga', 2, 2, { margem: 2 }), efeitos: [per('ladinagem', 5)], notas: ['serve como ferramentas de ladrão'] },
     'chicote-do-feitor': A('chicote', 2, 2, { danoBase: '2d8', tipo: 'Trevas' }),
     'cimitarra-defensora': { ...A('cimitarra', 2, 2), efeitos: [{ t: 'defesa', v: 2 }] },
@@ -682,7 +698,7 @@
     'corta-almas': { base: 'espada-longa', melhorias: ['certeira', 'pungente', 'cruel', 'atroz'], arma: { ataque: 4, dano: 4 } },
     'cota-de-malha-elfica': { base: 'cota-de-malha', armadura: { defesa: 2, penalidade: 0, peso: 'leve' } },
     'cota-vigilante': { base: 'cota-de-talas', armadura: { defesa: 2 }, efeitos: [per('iniciativa', 2), per('percepcao', 2)] },
-    'couro-de-tubarao': { base: 'armadura-de-couro', armadura: { defesa: 2 }, efeitos: [{ t: 'danoCorpo', v: 2 }], notas: ['+5 em Atletismo para nadar'] },
+    'couro-de-tubarao': { base: 'armadura-de-couro', melhorias: ['espinhosa-armadura'], armadura: { defesa: 2 }, efeitos: [{ t: 'danoCorpo', v: 2 }], notas: ['+5 em Atletismo para nadar'] },
     'escudo-do-eclipse': { base: 'escudo-pesado', armadura: { defesa: 4 }, efeitos: [{ t: 'danoExtraCorpo', texto: '1d8 de trevas' }], notas: ['redução de trevas 10; Escuridão por 1 PM'] },
     'escudo-dos-reflexos': { base: 'escudo-leve', armadura: { defesa: 4 }, efeitos: [{ t: 'resist', v: 4 }] },
     'escudo-esmagador': { base: 'escudo-pesado', melhorias: ['reforcada'], notas: ['ataques com o escudo: +2 no ataque e no dano, dano dois passos maior'] },
@@ -717,7 +733,7 @@
     'manto-do-morcego': { efeitos: [per('furtividade', 5)] },
     'manto-elfico': { efeitos: [per('furtividade', 5)], notas: ['o +5 em Furtividade pede o capuz cobrindo o rosto'] },
     'marreta-da-tempestade': A('marreta-de-guerra', 4, 4, { extra: '1d8 de eletricidade' }),
-    'martelo-fiel': A('martelo-de-batalha', 4, 4),
+    'martelo-fiel': { ...A('martelo-de-batalha', 4, 4, { notas: ['arremessável em alcance curto; volta voando (pegar = reação)'] }), melhorias: ['macica'] },
     'mascara-abissal': { efeitos: [per('intimidacao', 5)], notas: ['arma natural de chifres (1d6, x2, perfuração); conta como demônio'] },
     'mochila-de-carga': { efeitos: [{ t: 'carga', v: 10 }], espacos: 0 },
     'montanha-irma': { base: 'armadura-completa', armadura: { defesa: 4 }, notas: ['RD 10 pisando em pedra ou rocha'] },
@@ -728,7 +744,7 @@
     'pingente-da-saude': { notas: ['imunidade a doenças e venenos (depois de um dia de uso)'] },
     'pingente-da-sensatez': atr('sab', 1),
     'pintura-de-guerra-elfica': { uso: 'outro' },
-    'placa-reluzente': { base: 'armadura-completa', melhorias: ['ajustada'], armadura: { defesa: 4 } },
+    'placa-reluzente': { base: 'armadura-completa', melhorias: ['ajustada', 'polida'], armadura: { defesa: 4 } },
     'pulseira-da-celeridade': atr('des', 2),
     raio: A('espada-curta', 2, 2, { notas: ['com Trovão na outra mão: +4 e +2d6 de eletricidade'] }),
     'rapieira-do-desespero': { base: 'rapieira', notas: ['ferido: +2 no ataque e no dano; com metade dos PV: margem e multiplicador +2'] },
@@ -750,7 +766,7 @@
     'tridente-acido': A('tridente', 2, 2, { extra: '2d4 de ácido' }),
     trovao: A('espada-curta', 2, 2, { notas: ['com Raio na outra mão: +4 e +2d6 de impacto'] }),
     'tunica-do-diplomata': { efeitos: [per('diplomacia', 5)] },
-    'varinha-eterna': { uso: 'outro', efeitos: [{ t: 'pm', v: 20 }], notas: ['funciona depois de um dia de uso'] },
+    'varinha-eterna': { base: 'varinha-arcana', melhorias: ['poderoso'], uso: 'empunhado', efeitos: [{ t: 'pm', v: 20 }], notas: ['funciona depois de um dia de uso'] },
     'vassoura-voadora': { uso: 'outro' },
     'virtude-inquebravel': { efeitos: [{ t: 'rd', v: 5, semClasse: 'cavaleiro' }, { t: 'rd', v: 10, classe: 'cavaleiro' }] },
   };
@@ -861,23 +877,28 @@
     { id: 'mira-apurada', nome: 'Mira Apurada', de: { poder: 'mira-apurada' }, pagina: 89, vale: (a) => a.distancia,
       efeito: () => ({ ataque: 2, margem: 2 }), quando: 'depois da ação mirar (LB p. 191), até o fim do turno' },
     // habilidades de classe
-    { id: 'furia', nome: 'Fúria', de: { habilidade: 'furia', classe: 'barbaro' }, pagina: 27, vale: corpo,
+    { id: 'furia', nome: 'Fúria', de: { habilidade: 'furia', classe: 'barbaro' }, pagina: 27, vale: (a, c) => a.corpo || (a.arremesso && c.tem('furia-do-deserto')),
       efeito: (a, c) => { const x = Math.floor((c.n - 1) / 5); const b = (2 + x) * (c.tem('furia-titanica') ? 2 : 1); return { ataque: b, dano: b, pm: 2 + x, notas: x ? [`com 2 PM: ${sinalM(c.tem('furia-titanica') ? 4 : 2)}`] : [] }; },
       quando: 'até o fim da cena; sem ações que exijam calma (Furtividade, magias)' },
     { id: 'ataque-furtivo', nome: 'Ataque Furtivo', de: { habilidade: 'ataque-furtivo', classe: 'ladino' }, pagina: 50, grupo: 'ataque-furtivo',
       efeito: (a, c) => ({ dados: [`${Math.ceil(c.n / 2)}d6`] }),
       quando: (a) => `1/rodada, contra criatura desprevenida${a.distancia ? ' em alcance curto' : ''}; imunes a crítico são imunes` },
-    { id: 'ataque-furtivo-flanco', nome: 'Ataque Furtivo flanqueando', de: { habilidade: 'ataque-furtivo', classe: 'ladino' }, pagina: 50, grupo: 'ataque-furtivo', vale: corpo,
+    { id: 'ataque-furtivo-flanco', nome: 'Ataque Furtivo flanqueando', de: { habilidade: 'ataque-furtivo', classe: 'ladino' }, pagina: 50, grupo: 'ataque-furtivo', vale: (a, c) => a.corpo && !c.tem('codigo-de-honra'),
       efeito: (a, c) => ({ ataque: 2, dados: [`${Math.ceil(c.n / 2)}d6`], flanco: true }),
       quando: '1/rodada, contra criatura que você esteja flanqueando (o +2 do flanco já está somado, LB p. 195)' },
     { id: 'duelo', nome: 'Duelo', de: { habilidade: 'duelo', classe: 'cavaleiro' }, pagina: 39,
       efeito: (a, c) => { const x = Math.floor((c.n - 2) / 5); return { ataque: 2 + x, dano: 2 + x, pm: 2 + x, notas: x ? ['com 2 PM: +2'] : [] }; },
       quando: 'contra o oponente escolhido em alcance curto, até o fim da cena; acaba se atacar outro' },
     { id: 'marca-da-presa', nome: 'Marca da Presa', de: { habilidade: 'marca-da-presa', classe: 'cacador' }, pagina: 36,
-      efeito: (a, c) => { const k = Math.min(4, Math.floor((c.n - 1) / 4)); return { dados: [['1d4', '1d8', '1d12', '2d8', '2d10'][k]], pm: 1 + k, notas: k ? ['com 1 PM: +1d4'] : [] }; },
+      efeito: (a, c) => {
+        const k = Math.min(4, Math.floor((c.n - 1) / 4));
+        const pf = c.tem('ponto-fraco');
+        const notas = [...(k ? ['com 1 PM: +1d4'] : []), ...(pf ? ['Ponto Fraco: margem de ameaça +2'] : []), ...(c.tem('inimigo-de-criatura') ? [`contra o inimigo escolhido (Inimigo de…): dados de dano em dobro${pf ? ', margem +4' : ''}`] : [])];
+        return { dados: [['1d4', '1d8', '1d12', '2d8', '2d10'][k]], pm: 1 + k, margem: pf ? 2 : 0, notas };
+      },
       quando: 'ação de movimento; contra a criatura analisada, até o fim da cena' },
     { id: 'ataque-disciplinado', nome: 'Ataque Disciplinado', de: { habilidade: 'ataque-disciplinado', classe: 'soldado' }, pagina: 61,
-      efeito: (a, c) => { const k = Math.min(5, 1 + Math.floor((c.n - 1) / 4)); return { dados: [`${k}d6`], pm: k, notas: ['rola dois d20 e usa o melhor', ...(k > 1 ? ['com 1 PM: +1d6'] : [])] }; },
+      efeito: (a, c) => { const k = Math.min(5, 1 + Math.floor((c.n - 1) / 4)); const d = c.tem('disciplina-superior') ? 'd8' : 'd6'; return { dados: [`${k}${d}`], pm: k, notas: ['rola dois d20 e usa o melhor', ...(k > 1 ? [`com 1 PM: +1${d}`] : []), ...(d === 'd8' ? ['Disciplina Superior: dados d8'] : [])] }; },
       quando: 'decida ao atacar; o dano extra só vale se acertar' },
     { id: 'inspiracao', nome: 'Inspiração', de: { habilidade: 'inspiracao', classe: 'bardo' }, pagina: 29,
       efeito: (a, c) => { const k = Math.floor((c.n - 1) / 4); const b = 1 + k; return { ataque: b, dano: c.tem('inspiracao-marcial') ? b : 0, pm: 2 + 2 * k, notas: ['o ataque é teste de perícia (Luta ou Pontaria)', ...(k ? ['com 2 PM: +1'] : [])] }; },
@@ -890,9 +911,9 @@
       efeito: () => ({ ataque: 2, dados: ['2d8'], pm: 2, investida: true }), quando: 'na investida, antes de rolar (o +2 da investida já está somado; –2 na Defesa)' },
     { id: 'valentao', nome: 'Valentão', de: { poder: 'valentao' }, pagina: 62, efeito: () => ({ ataque: 2, dano: 2 }), quando: 'contra oponente caído, desprevenido, flanqueado ou indefeso' },
     { id: 'montaria-corajosa', nome: 'Montaria Corajosa', de: { poder: 'montaria-corajosa' }, pagina: 40, vale: corpo, efeito: () => ({ dados: ['1d6'] }), quando: 'montado' },
-    { id: 'escaramuca', nome: 'Escaramuça', de: { poder: 'escaramuca' }, pagina: 37,
-      efeito: (a, c) => ({ dados: ['1d8'], notas: c.pesada ? ['não vale com armadura pesada'] : [] }),
-      quando: (a) => `depois de se mover 6m ou mais, até o início do próximo turno (+2 na Defesa e Reflexos)${a.distancia ? '; à distância, só em alcance curto' : ''}` },
+    { id: 'escaramuca', nome: 'Escaramuça', de: { poder: 'escaramuca' }, pagina: 37, vale: (a, c) => !c.pesada,
+      efeito: (a, c) => ({ dados: [c.tem('escaramuca-superior') ? '1d12' : '1d8'], notas: c.tem('escaramuca-superior') ? ['Escaramuça Superior'] : [] }),
+      quando: (a, c) => `depois de se mover 6m ou mais, até o início do próximo turno (${c.tem('escaramuca-superior') ? '+5' : '+2'} na Defesa e Reflexos; não com armadura pesada)${a.distancia ? '; à distância, só em alcance curto' : ''}` },
     { id: 'ataque-acrobatico', nome: 'Ataque Acrobático', de: { poder: 'ataque-acrobatico' }, pagina: 33, vale: corpo, efeito: () => ({ ataque: 2, dano: 2 }), quando: 'ao se aproximar com salto ou pirueta (Acrobacia ou Atletismo) e atacar no mesmo turno' },
     { id: 'touche', nome: 'Touché', de: { poder: 'touche' }, pagina: 34, vale: (a) => a.corpo && a.leveOuAgil, efeito: () => ({ passos: 1, margem: 5, pm: 2 }), quando: 'ao se aproximar e atacar no mesmo turno' },
     { id: 'abusar-dos-fracos', nome: 'Abusar dos Fracos', de: { poder: 'abusar-dos-fracos' }, pagina: 33, efeito: () => ({ passos: 1 }), quando: 'contra criatura sob condição de medo' },
@@ -908,8 +929,14 @@
     { id: 'arma-magica-elemental', nome: 'Arma Mágica +1d6 elemental', de: { magia: 'arma-magica' }, pagina: 140, grupo: 'arma-magica',
       efeito: (a, c) => ({ ataque: 1, dano: 1, dados: ['1d6'], atrAtaque: c.magia.atributo, magia: true, pm: c.magia.custo + 2, notas: ['dano extra de ácido, eletricidade, fogo ou frio (escolha ao lançar)'] }),
       quando: 'ação padrão, toque; até o fim da cena' },
-    { id: 'bencao', nome: 'Bênção', de: { magia: 'bencao' }, pagina: 142,
+    { id: 'arma-magica-elemental-2d6', nome: 'Arma Mágica +2d6 elemental', de: { magia: 'arma-magica' }, pagina: 140, grupo: 'arma-magica', vale: (a, c) => c.magia.custo + 5 <= c.limitePM,
+      efeito: (a, c) => ({ ataque: 1, dano: 1, dados: ['2d6'], atrAtaque: c.magia.atributo, magia: true, pm: c.magia.custo + 5, notas: ['+2 PM (+1d6) e +3 PM (muda para +2d6); ácido, eletricidade, fogo ou frio'] }),
+      quando: 'ação padrão, toque; até o fim da cena' },
+    { id: 'bencao', nome: 'Bênção', de: { magia: 'bencao' }, pagina: 142, grupo: 'bencao',
       efeito: (a, c) => ({ ataque: 1, dano: 1, magia: true, pm: c.magia.custo, notas: ['o texto diz "aliados": se vale para quem lança, o mestre decide'] }),
+      quando: 'ação padrão; aliados em alcance curto, até o fim da cena' },
+    { id: 'bencao-forte', nome: 'Bênção reforçada', de: { magia: 'bencao' }, pagina: 142, grupo: 'bencao', vale: (a, c) => c.circulo >= 2 && c.magia.custo + 2 <= c.limitePM,
+      efeito: (a, c) => { const b = Math.max(1, Math.min(c.circulo, 1 + Math.floor((c.limitePM - c.magia.custo) / 2))); return { ataque: b, dano: b, magia: true, pm: c.magia.custo + 2 * (b - 1), notas: [`+2 PM por +1, até o ${c.circulo}º círculo`, 'o texto diz "aliados": se vale para quem lança, o mestre decide'] }; },
       quando: 'ação padrão; aliados em alcance curto, até o fim da cena' },
     { id: 'oracao', nome: 'Oração', de: { magia: 'oracao' }, pagina: 161,
       efeito: (a, c) => ({ ataque: 2, dano: 2, magia: true, cumulativa: true, pm: c.magia.custo, notas: ['o ataque é teste de perícia; acumula com outras magias', `custa também ${20 * c.magia.custo} PP em oferendas`] }),
@@ -918,7 +945,7 @@
       efeito: (a, c) => ({ ataque: 5, dados: ['2d8'], magia: true, pm: c.magia.custo, notas: ['–5 no ataque contra outros alvos'] }),
       quando: 'ação de movimento; contra o inimigo escolhido, até o fim da cena' },
     // situações para o montador de ataques (valem para qualquer personagem)
-    { id: 'flanqueando', nome: 'Flanqueando', de: { situacao: true }, pagina: 195, vale: corpo, efeito: () => ({ ataque: 2, flanco: true }), quando: 'você e um aliado em lados opostos do alvo' },
+    { id: 'flanqueando', nome: 'Flanqueando', de: { situacao: true }, pagina: 195, vale: (a, c) => a.corpo && !c.tem('codigo-de-honra'), efeito: () => ({ ataque: 2, flanco: true }), quando: 'você e um aliado em lados opostos do alvo' },
     { id: 'investida', nome: 'Investida', de: { situacao: true }, pagina: 192, vale: corpo, efeito: () => ({ ataque: 2, investida: true }), quando: 'avança até o dobro do deslocamento em linha reta; –2 na Defesa até o próximo turno' },
     { id: 'bencao-aliado', nome: 'Bênção de um aliado', de: { situacao: true }, pagina: 142, efeito: () => ({ ataque: 1, dano: 1, magia: true }), quando: 'até o fim da cena' },
     { id: 'oracao-aliado', nome: 'Oração de um aliado', de: { situacao: true }, pagina: 161, efeito: () => ({ ataque: 2, dano: 2, magia: true, cumulativa: true }), quando: 'enquanto o aliado sustentar' },
@@ -929,7 +956,7 @@
     'ataque-furtivo': 'Furtivo', 'ataque-furtivo-flanco': 'Furtivo flanco', 'marca-da-presa': 'Marca', 'ataque-disciplinado': 'Disciplinado',
     'golpe-poderoso': 'Golpe Pod.', 'investida-imprudente': 'Inv. Imprudente', 'investida-destruidora': 'Inv. Destruidora', 'montaria-corajosa': 'Montaria',
     'ataque-acrobatico': 'Acrobático', 'abusar-dos-fracos': 'Abusar', 'santificar-arma': 'Santificada', 'arma-magica': 'A. Mágica', 'arma-magica-forte': 'A. Mágica+',
-    'arma-magica-elemental': 'A. Mágica +1d6', 'juramento-sagrado': 'Juramento', flanqueando: 'flanco', 'bencao-aliado': 'Bênção', 'oracao-aliado': 'Oração',
+    'arma-magica-elemental': 'A. Mágica +1d6', 'arma-magica-elemental-2d6': 'A. Mágica +2d6', 'bencao-forte': 'Bênção+', 'juramento-sagrado': 'Juramento', flanqueando: 'flanco', 'bencao-aliado': 'Bênção', 'oracao-aliado': 'Oração',
   };
   formasAtaque.forEach((f) => { f.curto = CURTO[f.id] || f.nome; });
   // ações extras que dão mais um ataque: viram nota no passo Ataques e no anexo

@@ -67,3 +67,20 @@ if (erros.length) { console.log('FALHOU:', erros.join('; ')); process.exit(1); }
 const saidaI = saida.replace(/\.pdf$/, '-itens.pdf');
 fs.writeFileSync(saidaI, pi.bytes);
 console.log('salvo em', saidaI);
+
+// Especialista (LB p. 50): um ponto antes de cada perícia escolhida e a legenda no alto da coluna
+const el = R.estadoNovo();
+el.atributos.base = { for: 0, des: 3, con: 1, int: 2, sab: 0, car: 0 };
+el.raca = 'humano'; el.classe = 'ladino'; el.origem = 'rato';
+el.escolhas['raca:atributos'] = ['des', 'con', 'sab'];
+el.escolhas['classe:pericias'] = ['acrobacia', 'atletismo', 'enganacao', 'iniciativa', 'intuicao', 'investigacao', 'percepcao', 'pontaria'];
+el.escolhas['classe:especialista'] = ['furtividade', 'percepcao'];
+const circulos = [], textos = [];
+const P0 = globalThis.PDFLib.PDFPage.prototype;
+const [dc, dt] = [P0.drawCircle, P0.drawText];
+P0.drawCircle = function (o) { circulos.push(o); return dc.call(this, o); };
+P0.drawText = function (t, o) { textos.push(t); return dt.call(this, t, o); };
+const pl = await P.gerarPDF(R.calcular(el), el, { anexo: false });
+P0.drawCircle = dc; P0.drawText = dt;
+console.log('especialista: pontos', circulos.length, '· legenda', textos.includes('Especialista (1 PM)'), '· faltando:', pl.faltando);
+if (circulos.length !== 3 || !textos.includes('Especialista (1 PM)') || pl.faltando.length) { console.log('FALHOU: marcas de Especialista no PDF'); process.exit(1); }
