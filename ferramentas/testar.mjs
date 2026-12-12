@@ -756,5 +756,103 @@ caso('Amnésico: proficiências do passado concedidas pelo mestre (opcional, LB 
   igual('grupo de armas marciais também vale', [f2.prof.has('marcial'), f2.ataques.find((a) => a.nome === 'Martelo de batalha').notas.includes('não proficiente –5')], [true, false]);
 });
 
+caso('Especialista: as perícias escolhidas aparecem na habilidade (LB p. 49)', () => {
+  const e = R.estadoNovo();
+  e.atributos.base = { for: 0, des: 3, con: 1, int: 2, sab: 0, car: 0 };
+  e.raca = 'humano'; e.classe = 'ladino'; e.origem = 'rato';
+  e.escolhas['raca:atributos'] = ['des', 'con', 'sab'];
+  e.escolhas['classe:pericias'] = ['acrobacia', 'atletismo', 'enganacao', 'iniciativa', 'intuicao', 'investigacao', 'percepcao', 'pontaria'];
+  e.escolhas['classe:especialista'] = ['furtividade', 'percepcao'];
+  let f = R.calcular(e);
+  const hab = () => f.habilidades.find((h) => h.habId === 'especialista');
+  igual('lista na ficha', f.especialistas, ['furtividade', 'percepcao']);
+  igual('resumo da habilidade com as perícias', hab().resumo, '1 PM: dobra o treino numa perícia escolhida (Furtividade, Percepção)');
+  igual('sem pendência de Especialista', f.pendencias.some((p) => /Especialista/.test(p.texto)), false);
+  e.escolhas['classe:pericias'] = ['acrobacia', 'atletismo', 'enganacao', 'iniciativa', 'intuicao', 'investigacao', 'luta', 'pontaria'];
+  f = R.calcular(e);
+  igual('perícia que deixou de ser treinada sai da lista', f.especialistas, ['furtividade']);
+  igual('... com aviso', f.avisos.some((a) => /Especialista: Percepção não é mais treinada/.test(a)), true);
+  igual('... e volta a ser pendência', f.pendencias.some((p) => /Especialista/.test(p.texto)), true);
+});
+
+caso('Formas de ataque: Lila, ladina 4 com martelo, Ataque Poderoso e Arma Mágica (LB p. 50, 85, 140)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 4;
+  e.atributos.base = { for: 2, des: -1, con: 3, int: 4, sab: -1, car: -1 };
+  e.raca = 'humano'; e.classe = 'ladino'; e.origem = 'amnesico';
+  e.escolhas['raca:atributos'] = ['int', 'con', 'for'];
+  e.escolhas['origem:proficiencias'] = ['martelo-de-batalha', 'pesada'];
+  e.escolhas['classe:pericias'] = ['luta', 'iniciativa', 'furtividade', 'atletismo', 'cavalgar', 'investigacao', 'conhecimento', 'oficio:alquimista'];
+  e.escolhas['raca.versatil:versatil'] = { pericias: ['oficio:artesão'], troca: true, poder: { id: 'ataque-poderoso' } };
+  e.escolhas[R.chaveVaga(2)] = { id: 'rolamento-defensivo', fonte: 'classe' };
+  e.escolhas[R.chaveVaga(3)] = { id: 'emboscar', fonte: 'classe' };
+  e.escolhas[R.chaveVaga(4)] = { id: 'truque-magico', fonte: 'classe', param: 'arma-magica' };
+  e.equipamento = { ...e.equipamento, armadura: 'brunea', origem: { 0: { ref: 'martelo-de-batalha' } } };
+  let f = R.calcular(e);
+  const at = f.ataques[0];
+  const v = (id) => at.formas.find((x) => x.formaId === id);
+  const linha = (x) => [x.testeTexto, x.dano, x.critico, x.custo];
+  igual('ataque normal', linha(at).slice(0, 3), ['+7', '1d8+3', 'x3']);
+  igual('Ataque Poderoso: –2 no ataque, +5 no dano', linha(v('ataque-poderoso')), ['+5', '1d8+8', 'x3', '']);
+  igual('Ataque Furtivo 2d6 no 4º nível', linha(v('ataque-furtivo')), ['+7', '1d8+3+2d6', 'x3', '']);
+  igual('Ataque Furtivo flanqueando: +2 do flanco', linha(v('ataque-furtivo-flanco')), ['+9', '1d8+3+2d6', 'x3', '']);
+  igual('Arma Mágica: +1 e Int (5) no lugar de For (3) no ataque', linha(v('arma-magica')), ['+10', '1d8+4', 'x3', '1 PM']);
+  igual('Arma Mágica +1d6 elemental custa 3 PM', linha(v('arma-magica-elemental')), ['+10', '1d8+4+1d6', 'x3', '3 PM']);
+  igual('sem Arma Mágica reforçada: só lança 1º círculo', !!v('arma-magica-forte'), false);
+  igual('Emboscar vira nota de ataque extra', f.acoesExtras.map((x) => x.id), ['emboscar']);
+  igual('padrão da ficha: arma e depois variações', f.ataquesNaFicha.map((x) => x.nomeLinha), ['Martelo de batalha', 'Martelo de batalha + Ataque Poderoso', 'Martelo de batalha + Ataque Furtivo', 'Martelo de batalha + Ataque Furtivo flanqueando']);
+  // ataque montado: Arma Mágica + Ataque Poderoso + Furtivo flanqueando
+  e.ataquesManuais = [{ id: 'x', modo: 'arma', arma: at.chave, formas: ['arma-magica', 'ataque-poderoso', 'ataque-furtivo-flanco'], ataque: 0, dano: '', margem: 0, pm: 0 }];
+  f = R.calcular(e);
+  const m = f.ataquesManuais[0];
+  igual('montado: 7 + 1 + 2 (Int) – 2 + 2 = +10; 1d8 + 3 + 1 + 5 + 2d6', linha(m), ['+10', '1d8+9+2d6', 'x3', '1 PM']);
+  igual('montado: nome automático', m.nome, 'Martelo de batalha + Arma Mágica + Ataque Poderoso + Ataque Furtivo flanqueando');
+  igual('montado entra na ficha logo depois da arma', f.ataquesNaFicha[1].chave, 'manual.x');
+  // magias não somam entre si (LB p. 183); Oração diz que acumula
+  e.ataquesManuais = [{ id: 'y', modo: 'arma', arma: at.chave, formas: ['arma-magica', 'bencao-aliado'] }, { id: 'z', modo: 'arma', arma: at.chave, formas: ['arma-magica', 'oracao-aliado'] }];
+  f = R.calcular(e);
+  igual('Arma Mágica + Bênção: vale só o maior +1', linha(f.ataquesManuais[0]).slice(0, 2), ['+10', '1d8+4']);
+  igual('Arma Mágica + Oração: Oração acumula (+2)', linha(f.ataquesManuais[1]).slice(0, 2), ['+12', '1d8+6']);
+  // versões da mesma forma não se combinam; ajustes digitados
+  e.ataquesManuais = [{ id: 'w', modo: 'arma', arma: at.chave, formas: ['arma-magica', 'arma-magica-elemental'], ataque: 1, dano: '+1d4+2', margem: 1 }];
+  f = R.calcular(e);
+  igual('duas versões de Arma Mágica: só a primeira; ajustes somam', linha(f.ataquesManuais[0]), ['+11', '1d8+6+1d4', '19/x3', '1 PM']);
+  // ataque escrito à mão e escolha manual das linhas da ficha
+  e.ataquesManuais = [{ id: 'l', modo: 'livre', nome: 'Chute', livre: { teste: '+5', dano: '1d3+3', critico: 'x2', tipo: 'Impacto' } }];
+  e.ataquesNaFicha = ['manual.l', at.chave + '|arma-magica'];
+  f = R.calcular(e);
+  igual('escrito à mão', linha(f.ataquesManuais[0]).slice(0, 3), ['+5', '1d3+3', 'x2']);
+  igual('ficha segue a ordem da lista, só o que foi marcado', f.ataquesNaFicha.map((x) => x.chave), [at.chave + '|arma-magica', 'manual.l']);
+});
+
+caso('Formas de ataque: bárbaro com montante, Fúria, Golpe Poderoso e investida (LB p. 27–28)', () => {
+  const e = R.estadoNovo();
+  e.nivel = 6;
+  e.atributos.base = { for: 3, des: 1, con: 2, int: 0, sab: 1, car: -1 };
+  e.raca = 'anao'; e.classe = 'barbaro'; e.origem = 'acolito';
+  e.escolhas['classe:pericias'] = ['atletismo', 'intimidacao', 'percepcao', 'sobrevivencia'];
+  e.escolhas[R.chaveVaga(2)] = { id: 'golpe-poderoso', fonte: 'classe' };
+  e.escolhas[R.chaveVaga(3)] = { id: 'investida-imprudente', fonte: 'classe' };
+  e.equipamento = { ...e.equipamento, armaSimples: 'lanca', armaMarcial: 'montante', armadura: 'couro-batido' };
+  let f = R.calcular(e);
+  const at = f.ataques.find((a) => a.nome === 'Montante');
+  const v = (id) => at.formas.find((x) => x.formaId === id);
+  const bonus = (d) => Number((/[+–-]\d+(?=$|\+\d+d)/.exec(d) || ['0'])[0]);
+  igual('Golpe Poderoso: um dado a mais do mesmo tipo (2d6 → 3d6), 1 PM', [v('golpe-poderoso').dano.startsWith('3d6'), v('golpe-poderoso').custo], [true, '1 PM']);
+  igual('Fúria no 6º nível: +3 com 3 PM', [v('furia').teste - at.teste, bonus(v('furia').dano) - bonus(at.dano), v('furia').custo], [3, 3, '3 PM']);
+  igual('Investida Imprudente: +2 da investida e +1d12', [v('investida-imprudente').teste - at.teste, v('investida-imprudente').dano.endsWith('+1d12')], [2, true]);
+  igual('lança arremessável não recebe Golpe Poderoso? recebe: é corpo a corpo', !!f.ataques.find((a) => a.nome === 'Lança').formas.find((x) => x.formaId === 'golpe-poderoso'), true);
+  e.ataquesManuais = [{ id: 'i', modo: 'arma', arma: at.chave, formas: ['investida-imprudente', 'investida', 'furia', 'golpe-poderoso'] }];
+  f = R.calcular(e);
+  const m = f.ataquesManuais[0];
+  igual('investida marcada duas vezes conta +2 uma vez só', m.teste - at.teste, 2 + 3);
+  igual('Golpe Poderoso + Fúria + Imprudente: 3d6 + bônus + 1d12; 4 PM', [m.dano.startsWith('3d6+'), m.dano.endsWith('+1d12'), m.custo], [true, true, '4 PM']);
+});
+
+caso('Passos de dano (Tabela 3-3, LB p. 99) e dano extra digitado', () => {
+  igual('1d8 → 1d10 → 1d12 → 3d6', [R.passoDano('1d8', 1), R.passoDano('1d8', 2), R.passoDano('1d8', 3)], ['1d10', '1d12', '3d6']);
+  igual('2d6 → 3d6; 2d8 → 3d8 → 4d8', [R.passoDano('2d6', 1), R.passoDano('2d8', 1), R.passoDano('2d8', 2)], ['3d6', '3d8', '4d8']);
+});
+
 console.log(`\n${total - falhas}/${total} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

@@ -132,6 +132,16 @@
   classes.forEach((c) => c.poderesClasse.forEach((p) => p.efeitos.forEach((e) => verMagia(e, 'poder ' + p.id))));
   Object.entries(mec.totens).forEach(([k, x]) => { if (!magias[x.magia]) problemas.push(`totem ${k}: magia desconhecida "${x.magia}"`); });
 
+  // formas de ataque: a fonte de cada uma existe?
+  const idsPoderClasseTodos = new Set(classes.flatMap((c) => c.poderesClasse.map((p) => p.id)));
+  const habDe = (cid, hid) => (classes.find((c) => c.id === cid) || { habilidades: [] }).habilidades.some((h) => h.id === hid);
+  mec.formasAtaque.concat(mec.acoesExtras).forEach((f) => {
+    const de = f.de || {};
+    if (de.poder && !poderes.find((p) => p.id === de.poder) && !idsPoderClasseTodos.has(de.poder)) problemas.push(`forma de ataque ${f.id}: poder desconhecido "${de.poder}"`);
+    if (de.habilidade && !habDe(de.classe, de.habilidade)) problemas.push(`forma de ataque ${f.id}: habilidade desconhecida "${de.classe}/${de.habilidade}"`);
+    if (de.magia && !magias[de.magia]) problemas.push(`forma de ataque ${f.id}: magia desconhecida "${de.magia}"`);
+  });
+
   G.dados = {
     pericias, periciasPorId, magias, listas, armas, armaduras: ger.armaduras, itens: ger.itens, catalogo,
     racas, racasPorId: porId(racas), classes, classesPorId: porId(classes), origens, origensPorId: porId(origens),
@@ -141,6 +151,7 @@
     efeitosItens: mec.efeitosItens, itensMagicos, itensMagicosPorId: porId(itensMagicos), melhorias, melhoriasPorId: porId(melhorias),
     faixaMagico: mec.faixaMagico, precoMelhorias: mec.precoMelhorias, precoMortifice: mec.precoMortifice, precoArcanium: mec.precoArcanium,
     textoArcanium: ger.arcanium, textoSuperiores: ger.superiores,
+    formasAtaque: mec.formasAtaque, acoesExtras: mec.acoesExtras,
     problemas, slug, semAcento,
   };
   if (problemas.length && raiz.console) console.warn('[ghanor-fichas] problemas nos dados:\n' + problemas.join('\n'));

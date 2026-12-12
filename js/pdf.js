@@ -131,10 +131,23 @@
     set('PV TOTAIS', ficha.pv); set('PV ATUAIS', ficha.pv);
     set('PM TOTAIS', ficha.pm); set('PM ATUAIS', ficha.pm);
 
-    // ataques (4 linhas)
-    ficha.ataques.slice(0, 4).forEach((a, i) => {
+    // ataques (4 linhas): as que o jogador marcou no passo Ataques (armas, variações e ataques montados)
+    const larguraAtaque = largura('ATAQUE 1');
+    // nome que cabe no campo: o mais completo que caiba em 6pt ou mais (variações e ataques montados têm versões curtas)
+    const nomeQueCabe = (a) => {
+      const opcoes = a.nomesPdf || [a.nomeLinha || a.nome];
+      const cabe = (nome, tam) => !larguraAtaque || helv.widthOfTextAtSize(limpar(nome), tam) <= larguraAtaque * 0.9;
+      for (const nome of opcoes) for (const tam of [8, 7, 6]) if (cabe(nome, tam)) return [nome, tam];
+      for (const nome of opcoes) if (cabe(nome, 5)) return [nome, 5];
+      // nada cabe: corta o mais curto com reticências (o nome inteiro fica no anexo)
+      let nome = opcoes[opcoes.length - 1];
+      while (nome.length > 4 && !cabe(nome + '…', 5)) nome = nome.slice(0, -1).trimEnd();
+      return [nome + '…', 5];
+    };
+    (ficha.ataquesNaFicha || ficha.ataques).slice(0, 4).forEach((a, i) => {
       const n = i + 1;
-      set('ATAQUE ' + n, a.nome);
+      const [nomeA, tam] = nomeQueCabe(a);
+      set('ATAQUE ' + n, nomeA, tam);
       set('TESTE DE ATAQUE ' + n, a.testeTexto);
       set('DANO ' + n, a.dano);
       set('CRÍTICO ' + n, a.critico);
@@ -308,7 +321,7 @@
         ? `PV ${c.pv1} + Con (+${c.pvNivel} + Con por nível) · ${c.pmNivel} PM por nível. ${multi ? `${ficha.rotuloClasses}, personagem de ${ficha.nivel}º nível: ${totais}.` : `No ${ficha.nivel}º nível: ${totais}.`}`
         : `Multiclasse (LB p. 25): ${c.pvNivel} + Con PV por nível, inclusive no 1º nível desta classe · ${c.pmNivel} PM por nível, somados · sem as perícias e proficiências desta classe. Entrou no ${ficha.progressao.porNivel.indexOf(c.id)}º nível de personagem.`;
       texto(cab, { fonte: helvI, tamanho: 7.5, cor: cinza, depois: 4 });
-      ficha.fontes.filter((f) => f.tipo === 'habilidade-classe' && f.classeId === c.id).forEach((f) => item(f.nome.replace('<Santo>', ficha.santo ? ficha.santo.nome : 'Santo'), (f.resumo && nc > 1 ? `No ${nc}º nível${deC}: ${f.resumo}.\n` : '') + f.texto, `LB p. ${f.pagina}${f.desde > 1 ? ` · a partir do ${f.desde}º nível${deC}` : ''}`));
+      ficha.fontes.filter((f) => f.tipo === 'habilidade-classe' && f.classeId === c.id).forEach((f) => item(f.nome.replace('<Santo>', ficha.santo ? ficha.santo.nome : 'Santo'), (f.especialistas && f.especialistas.length ? `Perícias escolhidas: ${f.especialistas.map((p) => G.regras.nomePericia(p)).join(', ')}.\n` : f.resumo && nc > 1 ? `No ${nc}º nível${deC}: ${f.resumo}.\n` : '') + f.texto, `LB p. ${f.pagina}${f.desde > 1 ? ` · a partir do ${f.desde}º nível${deC}` : ''}`));
       if (c.id === 'clerigo' && ficha.santo) {
         const s = ficha.santo;
         item(s.nome, `Símbolo sagrado. ${s.simbolo}\nNorma. ${s.norma}\nPoder concedido. ${s.poderConcedido}`, `${s.fonte} p. ${s.pagina}`);
@@ -326,6 +339,18 @@
       if (profMestre.length) item('Proficiências do passado', `Concedidas pelo mestre (o livro não dá proficiências a esta origem): ${profMestre.join(', ').toLowerCase()}.`, 'decisão do mestre');
       if (f.chave === 'origem' && G.gerado.origens[estado.origem]) item('Itens', G.gerado.origens[estado.origem].itens);
     });
+    if ((ficha.linhasAtaque || []).length) {
+      secao('Ataques');
+      texto('Teste de ataque · dano · crítico. As variações já somam o efeito na conta; a condição e o custo estão em cada uma.', { fonte: helvI, tamanho: 7.5, cor: cinza, depois: 4 });
+      const linha = (l) => [l.testeTexto, l.dano, l.critico, l.alcance && l.alcance !== '—' ? 'alcance ' + l.alcance.toLowerCase() : '', l.custo].filter(Boolean).join(' · ');
+      const corpoDe = (l) => [...(l.quando || []).map((q) => 'Quando: ' + q), ...(l.notas || [])].join('\n');
+      ficha.ataques.forEach((at) => {
+        item(at.nome, [linha(at), ...(at.notas || [])].join('\n'), 'arma');
+        at.formas.forEach((v) => item('   + ' + v.nome, [linha(v), corpoDe(v)].filter(Boolean).join('\n'), `${v.livro} p. ${v.pagina}`));
+      });
+      (ficha.ataquesManuais || []).forEach((m) => item(m.nome, [linha(m), corpoDe(m)].filter(Boolean).join('\n'), m.livre ? 'escrito à mão' : 'montado'));
+      (ficha.acoesExtras || []).forEach((x) => item(x.nome, x.texto, 'mais um ataque'));
+    }
     if (ficha.poderes.length) {
       secao('Poderes');
       const GRUPO = { combate: 'Poder de combate', destino: 'Poder de destino', fabricacao: 'Poder de fabricação', magia: 'Poder de magia' };

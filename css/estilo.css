@@ -546,6 +546,26 @@ details.poss-regra .texto-regra p { margin-bottom: 6px; }
 .atr-de { display: block; white-space: normal; font-size: 12.5px; line-height: 1.25; max-width: 18ch; margin-top: 1px; }
 
 /* ---------- telas menores ---------- */
+
+/* passo Ataques: variações de cada arma e ataques montados */
+.slot.atq > .slot-cab { justify-content: space-between; align-items: baseline; }
+.atq-tabela { margin-top: 8px; }
+.atq-tabela tr.variacao td:first-child { padding-left: 24px; position: relative; }
+.atq-tabela tr.variacao td:first-child::before { content: ''; position: absolute; left: 10px; top: 14px; width: 8px; height: 1px; background: var(--linha-forte); }
+.atq-tabela tr.variacao .total { font-size: 15.5px; }
+.atq-tabela div.pag { margin-top: 2px; font-size: 13.5px; white-space: normal; }
+.atq-tabela td.custo { color: var(--tinta-3); font-size: 14px; white-space: nowrap; }
+.atq-tabela td.n { white-space: nowrap; }
+.atq-forma { font-weight: 500; }
+.chip.peq-chip { padding: 2px 9px; font-size: 13.5px; }
+.atq-montado .campo { margin: 12px 0 0; }
+.atq-montado .linha-campos { gap: 0 14px; }
+.atq-resultado { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--ouro-fundo); border: 1px solid var(--ouro); font-variant-numeric: tabular-nums; }
+.atq-resultado .total { font-weight: 700; font-size: 18px; }
+.atq-resultado .pag { white-space: normal; }
+.atq-resultado > div.pag { flex-basis: 100%; }
+.tag-ficha { display: inline-block; font: 700 11px/1 var(--fonte); padding: 3px 6px; border-radius: 99px; background: var(--ouro-escuro); color: #fffaf0; vertical-align: 1px; margin-left: 4px; }
+
 @media (max-width: 1240px) {
   .app { grid-template-columns: 212px minmax(0, 1fr); grid-template-areas: 'nav painel' 'nav main'; }
   .painel { border-left: 0; border-bottom: 1px solid var(--linha); padding: 14px 36px 12px; }

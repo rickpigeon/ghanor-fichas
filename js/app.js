@@ -76,6 +76,8 @@
       descricao: { ...n.descricao, ...(s.descricao || {}) },
       escolhas: s.escolhas || {},
       magias: s.magias || [],
+      ataquesManuais: Array.isArray(s.ataquesManuais) ? s.ataquesManuais : [],
+      ataquesNaFicha: Array.isArray(s.ataquesNaFicha) ? s.ataquesNaFicha : null,
     };
   }
   function carregar() {
@@ -109,6 +111,7 @@
     { id: 'poderes', nome: 'Poderes' },
     { id: 'equipamento', nome: 'Equipamento' },
     { id: 'magias', nome: 'Magias' },
+    { id: 'ataques', nome: 'Ataques' },
     { id: 'toques', nome: 'Toques finais' },
     { id: 'resumo', nome: 'Ficha e PDF' },
   ];
@@ -133,7 +136,7 @@
       case 'raca': return !!estado.raca;
       case 'classe': return !!estado.classe;
       case 'origem': return !!estado.origem;
-      case 'pericias': case 'equipamento': case 'magias': return !!estado.classe;
+      case 'pericias': case 'equipamento': case 'magias': case 'ataques': return !!estado.classe;
       case 'poderes': return !!(estado.raca && estado.classe && estado.origem);
       case 'atributos': return true;
       case 'toques': return !!estado.descricao.personagem.trim();
@@ -1071,6 +1074,71 @@
     if (r === 'aberrante') return Math.random() < 0.5 ? sorteia(listaNomes('apelidos')) : sorteia(listaNomes('humano'));
     return sorteia(listaNomes(NOMES[r] ? r : 'humano'));
   }
+  // ---------- passo: ataques ----------
+  function passoAtaques() {
+    const f = ficha;
+    if (!f.classe) return moldura('ataques', 'Ataques', '', vazio('Escolha a classe primeiro', 'O teste de ataque depende de Luta e Pontaria.', irBtn('classe')));
+    const manuais = estado.ataquesManuais || [];
+    const naFicha = new Set(f.ataquesNaFicha.map((l) => l.chave));
+    const cheio = naFicha.size >= f.linhasAtaquePDF;
+    const marcarFicha = (l) => {
+      const on = naFicha.has(l.chave);
+      return `<button class="chip peq-chip" data-acao="ataque-ficha" data-chave="${esc(l.chave)}" aria-pressed="${on}" ${!on && cheio ? 'disabled title="A ficha só tem 4 linhas de ataque"' : ''} data-foco="af-${esc(l.chave)}">${on ? ic('check') : ''}Na ficha</button>`;
+    };
+    const subTexto = (l) => [...(l.quando || []), ...(l.notas || [])].filter(Boolean);
+    const linha = (l, nome, cls) => `<tr class="${cls || ''}"><td>${nome}${subTexto(l).length ? `<div class="pag">${esc(subTexto(l).join(' · '))}</div>` : ''}</td><td class="n total">${esc(l.testeTexto)}</td><td>${esc(l.dano)}</td><td>${esc(l.critico)}</td><td class="custo">${esc(l.custo || '')}</td><td class="n">${marcarFicha(l)}</td></tr>`;
+    const cab = '<thead><tr><th>Ataque</th><th class="n">Teste</th><th>Dano</th><th>Crítico</th><th>Custo</th><th class="n"></th></tr></thead>';
+    const b = [];
+    b.push(`<p class="dica">Cada arma traz as formas de ataque que o personagem tem (poderes, habilidades e magias que mudam ataque ou dano), com a conta pronta. A ficha oficial tem ${f.linhasAtaquePDF} linhas de ataque: marque quais vão nela. Todas vão para o anexo do PDF.</p>`);
+    if (Array.isArray(estado.ataquesNaFicha)) b.push(`<p style="margin:-4px 0 8px"><button class="btn peq discreto" data-acao="ataque-ficha-auto" data-foco="af-auto">Voltar à escolha automática</button></p>`);
+    if (!f.ataques.length) b.push(`<div class="nota info">${ic('info')}<div>Nenhuma arma ainda. ${irBtn('equipamento')}</div></div>`);
+    f.ataques.forEach((at) => {
+      b.push(`<article class="slot atq"><div class="slot-cab"><h3>${esc(at.nome)}</h3><span class="pag">${esc([at.alcance && at.alcance !== '—' ? 'alcance ' + at.alcance.toLowerCase() : 'corpo a corpo', at.tipo].filter(Boolean).join(' · '))}</span></div>
+        <div class="rolavel"><table class="tabela atq-tabela">${cab}<tbody>
+          ${linha(at, '<b>Ataque normal</b>')}
+          ${at.formas.map((v) => linha(v, `<span class="atq-forma">${esc(v.nome)}</span> ${pag(v.livro, v.pagina)}`, 'variacao')).join('')}
+        </tbody></table></div>
+        ${at.formas.length ? '' : '<p class="pag" style="margin-top:6px">Nenhum poder, habilidade ou magia do personagem muda este ataque.</p>'}</article>`);
+    });
+    if (f.acoesExtras.length) b.push(`<div class="nota info">${ic('info')}<div>${f.acoesExtras.map((x) => `<strong>${esc(x.nome)}:</strong> ${esc(x.texto)}.`).join('<br>')}</div></div>`);
+
+    // ataques montados e escritos à mão
+    b.push(`<h2 class="secao">Ataques montados</h2><p class="dica">Combine formas num ataque só (por exemplo, Arma Mágica + Ataque Poderoso + Ataque Furtivo), some ajustes do mestre ou escreva um ataque que o app não conhece. Bônus de duas magias não se somam: vale o maior (LB p. 183).</p>`);
+    manuais.forEach((m, i) => {
+      const r = f.ataquesManuais[i] || {};
+      const campo = (k, rotulo, val, ph, tipo = 'text') => `<label class="campo"><span>${rotulo}</span><input type="${tipo}" value="${esc(val == null ? '' : val)}" placeholder="${esc(ph || '')}" data-mudar="atq-campo" data-i="${i}" data-campo="${k}" data-foco="atq-${i}-${k}"></label>`;
+      const modo = `<div class="chips">${[['arma', 'Com uma arma'], ['livre', 'Escrito à mão']].map(([v, n]) => `<button class="chip" data-acao="atq-modo" data-i="${i}" data-v="${v}" aria-pressed="${(m.modo || 'arma') === v}" data-foco="atq-${i}-modo-${v}">${(m.modo || 'arma') === v ? ic('check') : ''}${n}</button>`).join('')}</div>`;
+      let editar;
+      if (m.modo === 'livre') {
+        const l = m.livre || {};
+        editar = `<div class="linha-campos">${campo('livre.teste', 'Teste de ataque', l.teste, '+8')}${campo('livre.dano', 'Dano', l.dano, '1d8+4')}${campo('livre.critico', 'Crítico', l.critico, '19/x2')}</div>
+          <div class="linha-campos">${campo('livre.alcance', 'Alcance', l.alcance, 'curto, médio…')}${campo('livre.tipo', 'Tipo de dano', l.tipo, 'corte, fogo…')}${campo('pm', 'Custo em PM', m.pm, '0', 'number')}</div>`;
+      } else {
+        const chaveArma = r.armaChave || m.arma || (f.ataques[0] || {}).chave;
+        const formas = f.formasParaMontar(chaveArma);
+        const sel = new Set(r.formas || []);
+        const grupoUsado = new Set(formas.filter((x) => sel.has(x.id) && x.grupo).map((x) => x.grupo));
+        const chipForma = (x) => {
+          const on = sel.has(x.id);
+          const bloq = !on && x.grupo && grupoUsado.has(x.grupo);
+          return `<button class="chip" data-acao="atq-forma" data-i="${i}" data-v="${esc(x.id)}" aria-pressed="${on}" ${bloq ? 'disabled title="Outra versão desta forma já está marcada"' : ''} title="${esc(x.quando)}" data-foco="atq-${i}-f-${esc(x.id)}">${on ? ic('check') : ''}${esc(x.nome)}</button>`;
+        };
+        const doPersonagem = formas.filter((x) => !x.situacao);
+        const situacoes = formas.filter((x) => x.situacao);
+        editar = `<label class="campo" style="max-width:360px"><span>Arma</span><select data-mudar="atq-campo" data-i="${i}" data-campo="arma" data-foco="atq-${i}-arma">${f.ataques.map((a) => `<option value="${esc(a.chave)}" ${a.chave === chaveArma ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select></label>
+          ${doPersonagem.length ? `<div class="campo"><span>Formas do personagem</span><div class="chips">${doPersonagem.map(chipForma).join('')}</div></div>` : ''}
+          <div class="campo"><span>Situações</span><div class="chips">${situacoes.map(chipForma).join('')}</div></div>
+          <div class="linha-campos">${campo('ataque', 'Ajuste no teste', m.ataque, '0', 'number')}${campo('dano', 'Dano extra', m.dano, '+1d6 ou +2')}${campo('margem', 'Margem de ameaça extra', m.margem, '0', 'number')}${campo('pm', 'PM a mais', m.pm, '0', 'number')}</div>`;
+      }
+      const resultado = r.erro ? `<div class="nota alerta">${ic('alerta')}<div>${esc(r.notas.join(' '))}</div></div>`
+        : `<div class="atq-resultado"><span class="total">${esc(r.testeTexto || '—')}</span><span>${esc(r.dano || '—')}</span><span>${esc(r.critico || '—')}</span>${r.custo ? `<span class="pag">${esc(r.custo)}</span>` : ''}${r.chave ? marcarFicha(r) : ''}${subTexto(r).length ? `<div class="pag">${esc(subTexto(r).join(' · '))}</div>` : ''}</div>${naFicha.has(r.chave) && (r.nomesPdf || [r.nome || '']).slice(-1)[0].length > 30 ? `<p class="pag" style="margin-top:6px;white-space:normal">O campo de nome da ficha é estreito: este nome sai cortado. Dê um nome curto acima (por exemplo, "${esc((r.arma || 'Ataque').split(' ')[0])} combo"); o nome inteiro fica no anexo.</p>` : ''}`;
+      b.push(`<article class="slot atq atq-montado"><div class="slot-cab"><h3>${esc(r.nome || 'Ataque')}</h3><button class="btn peq discreto" data-acao="atq-remover" data-i="${i}" aria-label="Remover ataque" data-foco="atq-${i}-rem">${ic('x')}Remover</button></div>
+        ${modo}${campo('nome', 'Nome', m.nome, m.modo === 'livre' ? 'ex.: Chute, Mordida, Arma Espiritual' : 'automático: arma + formas')}${editar}${campo('nota', 'Nota', m.nota, 'condição ou efeito que o app não calcula')}${resultado}</article>`);
+    });
+    b.push(`<div class="slot-acoes">${f.ataques.length ? `<button class="btn" data-acao="atq-novo" data-modo="arma" data-foco="atq-novo-arma">${ic('mais')}Montar ataque com uma arma</button>` : ''}<button class="btn" data-acao="atq-novo" data-modo="livre" data-foco="atq-novo-livre">${ic('mais')}Escrever ataque à mão</button></div>`);
+    return moldura('ataques', 'Ataques', 'Os ataques do personagem e as formas de usá-los: Ataque Poderoso, Ataque Furtivo, Arma Mágica e o que mais ele tiver, já calculados.', b.join(''));
+  }
+
   function passoToques() {
     const d = estado.descricao;
     const campo = (k, rotulo, ph, area) => `<label class="campo"><span>${rotulo}</span>${area ? `<textarea data-digitar="descricao" data-campo="${k}" placeholder="${esc(ph)}" data-foco="d-${k}">${esc(d[k])}</textarea>` : `<input type="text" value="${esc(d[k])}" data-digitar="descricao" data-campo="${k}" placeholder="${esc(ph)}" data-foco="d-${k}">`}</label>`;
@@ -1124,9 +1192,9 @@
               + (cj.limitePM !== cj.nivel ? `<tr><td>Limite de PM nas magias${f.conjuracoes.length > 1 ? ` <span class="pag">(${esc(cj.classe.nome.toLowerCase())})</span>` : ''}</td><td class="n total">${cj.limitePM}</td><td class="pag">nível ${cj.nivel} ${cj.limiteDet.map((x) => `${x.v < 0 ? '–' : '+'} ${esc(x.de)} ${Math.abs(x.v)}`).join(' ')}</td></tr>` : '')).join('')}
             <tr><td>Limite de PM</td><td class="n total">${f.limitePM}</td><td class="pag">${f.multiclasse ? `o nível de personagem; habilidades e magias de classe usam o nível nela: ${esc(f.classes.map((x) => x.classe.nome.toLowerCase() + ' ' + x.nivel).join(', '))} (LB p. 181)` : 'por habilidade ou magia (o nível)'}</td></tr>
           </tbody></table></section>
-        <section><h3>Ataques</h3>${f.ataques.length ? `<table class="tabela"><thead><tr><th>Arma</th><th class="n">Teste</th><th>Dano</th><th>Crítico</th></tr></thead><tbody>${f.ataques.map((a) => `<tr><td>${esc(a.nome)}${a.notas.length ? `<div class="pag">${esc(a.notas.join('; '))}</div>` : ''}</td><td class="n total">${esc(a.testeTexto)}</td><td>${esc(a.dano)}</td><td>${esc(a.critico)}</td></tr>`).join('')}</tbody></table>` : '<p class="dica">Nenhuma arma ainda.</p>'}
+        <section><h3>Ataques</h3>${f.linhasAtaque.length ? `<table class="tabela atq-tabela"><thead><tr><th>Ataque</th><th class="n">Teste</th><th>Dano</th><th>Crítico</th></tr></thead><tbody>${f.linhasAtaque.map((a) => { const sub = [...(a.quando || []), ...(a.notas || [])].concat(a.custo ? [a.custo] : []); const naF = f.ataquesNaFicha.includes(a) || f.ataquesNaFicha.some((x) => x.chave === a.chave); return `<tr class="${a.variacao ? 'variacao' : ''}"><td>${esc(a.variacao ? a.nome : a.nomeLinha || a.nome)}${naF ? '<span class="tag-ficha" title="Vai para uma das 4 linhas de ataque da ficha">ficha</span>' : ''}${sub.length ? `<div class="pag">${esc(sub.join(' · '))}</div>` : ''}</td><td class="n total">${esc(a.testeTexto)}</td><td>${esc(a.dano)}</td><td>${esc(a.critico)}</td></tr>`; }).join('')}</tbody></table><p class="pag" style="margin-top:6px">${irBtn('ataques', 'Escolher o que vai na ficha')}</p>` : '<p class="dica">Nenhuma arma ainda.</p>'}
           <h3 style="margin-top:16px">Proficiências</h3><p class="regra" style="margin:0">Armas simples, armaduras leves${f.proficiencias.length ? ', ' + esc(f.proficiencias.join(', ').toLowerCase()) : ''}.</p></section>
-        <section><h3>Perícias</h3><table class="tabela"><tbody>${f.pericias.filter((p) => (p.treinada || p.outros > 0) && p.utilizavel).map((p) => `<tr><td>${esc(p.nome)}${p.treinada ? '' : ' <span class="pag">(não treinada)</span>'}</td><td class="n total">${sinal(p.total)}</td></tr>`).join('') || '<tr><td class="dica">Nenhuma treinada ainda.</td></tr>'}</tbody></table><p class="pag" style="margin-top:6px">As outras ficam na ficha com o bônus do atributo.</p></section>
+        <section><h3>Perícias</h3><table class="tabela"><tbody>${f.pericias.filter((p) => (p.treinada || p.outros > 0) && p.utilizavel).map((p) => `<tr><td>${esc(p.nome)}${p.treinada ? '' : ' <span class="pag">(não treinada)</span>'}${f.especialistas.includes(p.id) ? ' <span class="tag-nivel" title="Especialista (LB p. 49): 1 PM dobra o bônus de treinamento">especialista</span>' : ''}</td><td class="n total">${sinal(p.total)}</td></tr>`).join('') || '<tr><td class="dica">Nenhuma treinada ainda.</td></tr>'}</tbody></table><p class="pag" style="margin-top:6px">As outras ficam na ficha com o bônus do atributo.</p></section>
         <section><h3>Habilidades e poderes</h3><ul class="simples">${f.habilidades.map((h) => `<li><strong>${esc(h.tipo === 'santo' ? 'Poder concedido (' + h.nome + ')' : h.nome)}</strong>${nivelDaFonte(h) ? ` <span class="tag-nivel">${esc(nivelDaFonte(h))}</span>` : ''}${h.resumo ? ': ' + esc(h.resumo) : ''}</li>`).join('') || '<li class="dica">Nada ainda.</li>'}</ul>
           ${f.magias.length ? `<h3 style="margin-top:16px">Magias</h3>${[1, 2, 3, 4, 5].filter((k) => f.magias.some((m) => m.circulo === k)).map((k) => `<h4 class="circulo-tit">${k}º círculo · ${R.CUSTO_CIRCULO[k]} PM</h4><ul class="simples">${f.magias.filter((m) => m.circulo === k).map((m) => `<li><strong>${esc(m.nome)}</strong> · CD ${m.cd}${m.custo < R.CUSTO_CIRCULO[k] ? ` · ${m.custo} PM` : ''}${m.concedida ? ` <span class="pag">(${esc(m.de)})</span>` : ''}${(m.ajustes || []).length ? `<span class="pag"> · ${esc(m.ajustes.join('; '))}</span>` : ''}</li>`).join('')}</ul>`).join('')}` : ''}</section>
         <section class="largo"><h3>Equipamento</h3><p class="regra" style="margin:0">${esc(f.equipamento.itens.map((i) => i.nome + (i.qtd > 1 ? ' ×' + i.qtd : '')).join(', ') || '—')}</p><p class="pag" style="margin:6px 0 0">${pp(f.equipamento.dinheiro)} · carga ${dec(f.carga)}/${f.limiteCarga} · itens vestidos ${f.vestidos}/${f.limiteVestidos}</p>${blocoItensResumo(f)}</section>
@@ -1155,7 +1223,7 @@
   /** "Ladino 3 / Clérigo de Santa Crysnia 1": cada classe com o nível nela, santo e tradição incluídos. */
   const classesPorExtenso = (f) => f.classes.map((x) => x.classe.nome + (x.classe.id === 'clerigo' && f.santo ? ' de ' + f.santo.nome : '') + (x.classe.id === 'mago' && f.tradicao ? ' (' + f.tradicao.nome.replace('Tradição ', '') + ')' : '') + ' ' + x.nivel).join(' / ');
 
-  const RENDER = { inicio: passoInicio, atributos: passoAtributos, raca: passoRaca, classe: passoClasse, origem: passoOrigem, pericias: passoPericias, poderes: passoPoderes, equipamento: passoEquipamento, magias: passoMagias, toques: passoToques, resumo: passoResumo };
+  const RENDER = { inicio: passoInicio, atributos: passoAtributos, raca: passoRaca, classe: passoClasse, origem: passoOrigem, pericias: passoPericias, poderes: passoPoderes, equipamento: passoEquipamento, magias: passoMagias, ataques: passoAtaques, toques: passoToques, resumo: passoResumo };
 
   // ---------- render ----------
   const elNav = document.getElementById('nav');
@@ -1203,7 +1271,7 @@
       <dl class="painel-sec">${sec.map(([k, v, t]) => `<div title="${esc(t)}"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="bloco-extra">
         <h3>Perícias treinadas ${treinadas.length ? `<small>${treinadas.length}</small>` : ''}</h3>${treinadas.length ? `<ul>${treinadas.map((p) => `<li><span>${esc(p.nome)}</span><b>${sinal(p.total)}</b></li>`).join('')}</ul>` : '<p class="pag">Nenhuma ainda.</p>'}
-        ${f.ataques.length ? `<h3>Ataques</h3><ul>${f.ataques.map((a) => `<li><span>${esc(a.nome)}</span><b>${esc(a.testeTexto)} · ${esc(a.dano)}</b></li>`).join('')}</ul>` : ''}
+        ${f.ataquesNaFicha.length ? `<h3>Ataques</h3><ul>${f.ataquesNaFicha.map((a) => `<li><span>${esc(a.nomeLinha || a.nome)}</span><b>${esc(a.testeTexto)} · ${esc(a.dano)}</b></li>`).join('')}</ul>` : ''}
         ${f.magias.length ? `<h3>Magias <small>${f.magias.length}</small></h3><ul>${f.magias.slice(0, MAX_MAGIAS).map((m) => `<li><span>${esc(m.nome)}</span><b>${m.circulo}º · CD ${m.cd}</b></li>`).join('')}${f.magias.length > MAX_MAGIAS ? `<li class="mais"><button data-acao="ir" data-passo="magias">e mais ${f.magias.length - MAX_MAGIAS}</button></li>` : ''}</ul>` : ''}
       </div>
       <div class="bloco-pend">${pend.length ? `<h3>Pendências <small>${pend.length}</small></h3><ul class="pend-lista">${pendPorPasso(pend).slice(0, 6).map(([p, xs]) => `<li><button data-acao="ir" data-passo="${p}">${esc(nomePasso(p))}</button> ${esc(resumirPend(xs))}</li>`).join('')}${pendPorPasso(pend).length > 6 ? `<li class="mais">e mais em outros passos</li>` : ''}</ul>` : `<p class="tudo-ok">${ic('check')}Nada pendente</p>`}</div>
@@ -1488,6 +1556,46 @@
       const alvo = document.getElementById('poss-' + (estado.equipamento.possuidos.length - 1));
       if (alvo) alvo.scrollIntoView({ block: 'nearest' });
     },
+    'ataque-ficha': (el) => atualizar((s) => {
+      const k = el.dataset.chave;
+      let arr = (Array.isArray(s.ataquesNaFicha) ? s.ataquesNaFicha : ficha.ataquesNaFicha.map((l) => l.chave)).filter((x) => ficha.linhasAtaque.some((l) => l.chave === x));
+      if (arr.includes(k)) arr = arr.filter((x) => x !== k); else if (arr.length < ficha.linhasAtaquePDF) arr = arr.concat(k);
+      s.ataquesNaFicha = arr;
+    }),
+    'ataque-ficha-auto': () => atualizar((s) => { s.ataquesNaFicha = null; }),
+    'atq-novo': (el) => atualizar((s) => {
+      const id = 'a' + Date.now().toString(36);
+      const novo = el.dataset.modo === 'livre'
+        ? { id, modo: 'livre', nome: '', livre: {}, pm: 0, nota: '' }
+        : { id, modo: 'arma', arma: (ficha.ataques[0] || {}).chave || null, formas: [], ataque: 0, dano: '', margem: 0, pm: 0, nota: '', nome: '' };
+      s.ataquesManuais = (s.ataquesManuais || []).concat(novo);
+      if (Array.isArray(s.ataquesNaFicha) && s.ataquesNaFicha.length < ficha.linhasAtaquePDF) s.ataquesNaFicha = s.ataquesNaFicha.concat('manual.' + id);
+    }),
+    'atq-remover': (el) => atualizar((s) => {
+      const i = Number(el.dataset.i);
+      const m = (s.ataquesManuais || [])[i];
+      s.ataquesManuais = (s.ataquesManuais || []).filter((_, k) => k !== i);
+      if (m && Array.isArray(s.ataquesNaFicha)) s.ataquesNaFicha = s.ataquesNaFicha.filter((x) => x !== 'manual.' + m.id);
+    }),
+    'atq-modo': (el) => atualizar((s) => {
+      const i = Number(el.dataset.i);
+      const m = s.ataquesManuais[i];
+      if (!m || m.modo === el.dataset.v) return;
+      // ao passar para "escrito à mão", começa com os números que o app calculou
+      if (el.dataset.v === 'livre') {
+        const r = ficha.ataquesManuais[i] || {};
+        const l = m.livre || {};
+        if (!l.teste && !l.dano && r.testeTexto && r.testeTexto !== '—') m.livre = { teste: r.testeTexto, dano: r.dano, critico: r.critico, alcance: r.alcance && r.alcance !== '—' ? r.alcance : '', tipo: r.tipo || '' };
+        if (!m.nome && r.nome) m.nome = r.nome;
+      }
+      m.modo = el.dataset.v;
+    }),
+    'atq-forma': (el) => atualizar((s) => {
+      const m = s.ataquesManuais[Number(el.dataset.i)];
+      if (!m) return;
+      const v = el.dataset.v;
+      m.formas = (m.formas || []).includes(v) ? m.formas.filter((x) => x !== v) : (m.formas || []).concat(v);
+    }),
     'poss-remover': (el) => atualizar((s) => { s.equipamento.possuidos = s.equipamento.possuidos.filter((_, i) => i !== Number(el.dataset.i)); }),
     'poss-melhoria': (el) => atualizar((s) => {
       const p = s.equipamento.possuidos[Number(el.dataset.i)];
@@ -1662,6 +1770,15 @@
     'poss-param': (el) => atualizar((s) => { s.equipamento.possuidos[Number(el.dataset.i)].param = el.value || null; }),
     'poss-pagar': (el) => atualizar((s) => { s.equipamento.possuidos[Number(el.dataset.i)].pagar = el.checked; }),
     anexo: (el) => { ui.anexo = el.checked; },
+    'atq-campo': (el) => atualizar((s) => {
+      const m = s.ataquesManuais[Number(el.dataset.i)];
+      if (!m) return;
+      const campo = el.dataset.campo;
+      const numero = ['ataque', 'margem', 'pm'].includes(campo);
+      const v = numero ? Math.round(Number(el.value)) || 0 : el.value;
+      if (campo.startsWith('livre.')) m.livre = { ...(m.livre || {}), [campo.slice(6)]: v.trim() };
+      else m[campo] = typeof v === 'string' && campo !== 'nome' && campo !== 'nota' ? v.trim() : v;
+    }),
   };
   const DIGITAR = {
     descricao: (el) => atualizar((s) => { s.descricao[el.dataset.campo] = el.value; }, { corpo: false }),

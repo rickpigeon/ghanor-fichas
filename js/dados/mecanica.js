@@ -833,7 +833,115 @@
     urso: { nome: 'Urso', magia: 'vitalidade-fantasma', nota: 'usa os aprimoramentos como um druida do seu nível' },
   };
 
+  /*
+   * Formas de ataque: efeitos ativados ou situacionais que mudam um ataque com arma. Cada forma que o
+   * personagem tem vira uma linha "variação" de cada arma a que se aplica, com a conta pronta; no passo
+   * Ataques dá para combinar várias num ataque montado.
+   *   de:      { poder } (geral ou de classe) | { habilidade, classe } | { magia } | { situacao: true } (só no montador)
+   *   vale:    (a, c) => a forma se aplica a esta arma? (padrão: todas)
+   *   efeito:  (a, c) => { ataque, dano, dados: ['2d6'], dadoArma (dados extras do mesmo tipo), passos (passos de dano),
+   *                        margem, atrAtaque / atrDano (atributo que substitui o da arma, se for maior), pm,
+   *                        investida (já inclui o +2 da investida), magia (bônus de magia: não somam entre si, LB p. 183),
+   *                        cumulativa (magia que diz acumular com outras), notas: [] }
+   *   quando:  texto ou (a, c) => texto: condição, momento e duração
+   *   grupo:   formas do mesmo grupo não se combinam (versões da mesma habilidade)
+   *   a: { corpo, distancia, arremesso, tipo, leveOuAgil }; c: { n (nível na classe, ou de personagem), nivel, tem(id), magia, circulo, limitePM, pesada }
+   */
+  const corpo = (a) => a.corpo;
+  const formasAtaque = [
+    // poderes gerais (LB p. 84–89)
+    { id: 'ataque-poderoso', nome: 'Ataque Poderoso', de: { poder: 'ataque-poderoso' }, pagina: 85, vale: (a, c) => a.corpo || (a.arremesso && c.tem('arremesso-potente')),
+      efeito: () => ({ ataque: -2, dano: 5 }), quando: 'em qualquer ataque corpo a corpo, à sua escolha' },
+    { id: 'corte-lacerante', nome: 'Corte Lacerante', de: { poder: 'corte-lacerante' }, pagina: 85, vale: (a) => a.corpo && /corte/i.test(a.tipo),
+      efeito: () => ({ dados: ['1d10'], pm: 2 }), quando: 'decida ao atacar; se acertar, o alvo também fica sangrando' },
+    { id: 'inclemente', nome: 'Inclemente', de: { poder: 'inclemente' }, pagina: 88, efeito: () => ({ dano: 5 }), quando: 'contra oponente caído, desprevenido ou indefeso' },
+    { id: 'matador-de-gigantes', nome: 'Matador de Gigantes', de: { poder: 'matador-de-gigantes' }, pagina: 89, efeito: () => ({ dados: ['1d10'] }), quando: 'contra criatura Grande ou maior' },
+    { id: 'carga-de-cavalaria', nome: 'Carga de Cavalaria', de: { poder: 'carga-de-cavalaria' }, pagina: 85, vale: corpo,
+      efeito: () => ({ ataque: 2, dados: ['2d8'], investida: true }), quando: 'investida montada (o +2 da investida já está somado; –2 na Defesa); pode continuar se movendo' },
+    { id: 'mira-apurada', nome: 'Mira Apurada', de: { poder: 'mira-apurada' }, pagina: 89, vale: (a) => a.distancia,
+      efeito: () => ({ ataque: 2, margem: 2 }), quando: 'depois da ação mirar (LB p. 191), até o fim do turno' },
+    // habilidades de classe
+    { id: 'furia', nome: 'Fúria', de: { habilidade: 'furia', classe: 'barbaro' }, pagina: 27, vale: corpo,
+      efeito: (a, c) => { const x = Math.floor((c.n - 1) / 5); const b = (2 + x) * (c.tem('furia-titanica') ? 2 : 1); return { ataque: b, dano: b, pm: 2 + x, notas: x ? [`com 2 PM: ${sinalM(c.tem('furia-titanica') ? 4 : 2)}`] : [] }; },
+      quando: 'até o fim da cena; sem ações que exijam calma (Furtividade, magias)' },
+    { id: 'ataque-furtivo', nome: 'Ataque Furtivo', de: { habilidade: 'ataque-furtivo', classe: 'ladino' }, pagina: 50, grupo: 'ataque-furtivo',
+      efeito: (a, c) => ({ dados: [`${Math.ceil(c.n / 2)}d6`] }),
+      quando: (a) => `1/rodada, contra criatura desprevenida${a.distancia ? ' em alcance curto' : ''}; imunes a crítico são imunes` },
+    { id: 'ataque-furtivo-flanco', nome: 'Ataque Furtivo flanqueando', de: { habilidade: 'ataque-furtivo', classe: 'ladino' }, pagina: 50, grupo: 'ataque-furtivo', vale: corpo,
+      efeito: (a, c) => ({ ataque: 2, dados: [`${Math.ceil(c.n / 2)}d6`], flanco: true }),
+      quando: '1/rodada, contra criatura que você esteja flanqueando (o +2 do flanco já está somado, LB p. 195)' },
+    { id: 'duelo', nome: 'Duelo', de: { habilidade: 'duelo', classe: 'cavaleiro' }, pagina: 39,
+      efeito: (a, c) => { const x = Math.floor((c.n - 2) / 5); return { ataque: 2 + x, dano: 2 + x, pm: 2 + x, notas: x ? ['com 2 PM: +2'] : [] }; },
+      quando: 'contra o oponente escolhido em alcance curto, até o fim da cena; acaba se atacar outro' },
+    { id: 'marca-da-presa', nome: 'Marca da Presa', de: { habilidade: 'marca-da-presa', classe: 'cacador' }, pagina: 36,
+      efeito: (a, c) => { const k = Math.min(4, Math.floor((c.n - 1) / 4)); return { dados: [['1d4', '1d8', '1d12', '2d8', '2d10'][k]], pm: 1 + k, notas: k ? ['com 1 PM: +1d4'] : [] }; },
+      quando: 'ação de movimento; contra a criatura analisada, até o fim da cena' },
+    { id: 'ataque-disciplinado', nome: 'Ataque Disciplinado', de: { habilidade: 'ataque-disciplinado', classe: 'soldado' }, pagina: 61,
+      efeito: (a, c) => { const k = Math.min(5, 1 + Math.floor((c.n - 1) / 4)); return { dados: [`${k}d6`], pm: k, notas: ['rola dois d20 e usa o melhor', ...(k > 1 ? ['com 1 PM: +1d6'] : [])] }; },
+      quando: 'decida ao atacar; o dano extra só vale se acertar' },
+    { id: 'inspiracao', nome: 'Inspiração', de: { habilidade: 'inspiracao', classe: 'bardo' }, pagina: 29,
+      efeito: (a, c) => { const k = Math.floor((c.n - 1) / 4); const b = 1 + k; return { ataque: b, dano: c.tem('inspiracao-marcial') ? b : 0, pm: 2 + 2 * k, notas: ['o ataque é teste de perícia (Luta ou Pontaria)', ...(k ? ['com 2 PM: +1'] : [])] }; },
+      quando: (a, c) => `ação padrão; você e aliados em alcance curto, até o fim da cena${c.tem('inspiracao-marcial') ? ' (Inspiração Marcial: também no dano)' : ''}` },
+    // poderes de classe
+    { id: 'golpe-poderoso', nome: 'Golpe Poderoso', de: { poder: 'golpe-poderoso' }, pagina: 28, vale: corpo, efeito: () => ({ dadoArma: 1, pm: 1 }), quando: 'depois de acertar um ataque corpo a corpo' },
+    { id: 'investida-imprudente', nome: 'Investida Imprudente', de: { poder: 'investida-imprudente' }, pagina: 28, vale: corpo,
+      efeito: () => ({ ataque: 2, dados: ['1d12'], investida: true }), quando: 'na investida, com –5 na Defesa em vez de –2 (o +2 da investida já está somado)' },
+    { id: 'investida-destruidora', nome: 'Investida Destruidora', de: { poder: 'investida-destruidora' }, pagina: 40, vale: corpo,
+      efeito: () => ({ ataque: 2, dados: ['2d8'], pm: 2, investida: true }), quando: 'na investida, antes de rolar (o +2 da investida já está somado; –2 na Defesa)' },
+    { id: 'valentao', nome: 'Valentão', de: { poder: 'valentao' }, pagina: 62, efeito: () => ({ ataque: 2, dano: 2 }), quando: 'contra oponente caído, desprevenido, flanqueado ou indefeso' },
+    { id: 'montaria-corajosa', nome: 'Montaria Corajosa', de: { poder: 'montaria-corajosa' }, pagina: 40, vale: corpo, efeito: () => ({ dados: ['1d6'] }), quando: 'montado' },
+    { id: 'escaramuca', nome: 'Escaramuça', de: { poder: 'escaramuca' }, pagina: 37,
+      efeito: (a, c) => ({ dados: ['1d8'], notas: c.pesada ? ['não vale com armadura pesada'] : [] }),
+      quando: (a) => `depois de se mover 6m ou mais, até o início do próximo turno (+2 na Defesa e Reflexos)${a.distancia ? '; à distância, só em alcance curto' : ''}` },
+    { id: 'ataque-acrobatico', nome: 'Ataque Acrobático', de: { poder: 'ataque-acrobatico' }, pagina: 33, vale: corpo, efeito: () => ({ ataque: 2, dano: 2 }), quando: 'ao se aproximar com salto ou pirueta (Acrobacia ou Atletismo) e atacar no mesmo turno' },
+    { id: 'touche', nome: 'Touché', de: { poder: 'touche' }, pagina: 34, vale: (a) => a.corpo && a.leveOuAgil, efeito: () => ({ passos: 1, margem: 5, pm: 2 }), quando: 'ao se aproximar e atacar no mesmo turno' },
+    { id: 'abusar-dos-fracos', nome: 'Abusar dos Fracos', de: { poder: 'abusar-dos-fracos' }, pagina: 33, efeito: () => ({ passos: 1 }), quando: 'contra criatura sob condição de medo' },
+    { id: 'santificar-arma', nome: 'Santificar Arma', de: { poder: 'santificar-arma' }, pagina: 43,
+      efeito: () => ({ passos: 1, atrAtaque: 'sab', atrDano: 'sab', pm: 3, notas: ['a arma fica mágica e ilumina 9m'] }), quando: 'ação de movimento; até o fim da cena' },
+    // magias que o personagem conhece (custo e atributo de quem lança)
+    { id: 'arma-magica', nome: 'Arma Mágica', de: { magia: 'arma-magica' }, pagina: 140, grupo: 'arma-magica',
+      efeito: (a, c) => ({ ataque: 1, dano: 1, atrAtaque: c.magia.atributo, magia: true, pm: c.magia.custo, notas: ['a arma fica mágica'] }),
+      quando: 'ação padrão, toque; até o fim da cena; o atributo da magia substitui o da arma no ataque se for maior' },
+    { id: 'arma-magica-forte', nome: 'Arma Mágica reforçada', de: { magia: 'arma-magica' }, pagina: 140, grupo: 'arma-magica', vale: (a, c) => c.circulo >= 2,
+      efeito: (a, c) => { const b = Math.max(1, Math.min(c.circulo, 1 + Math.floor((c.limitePM - c.magia.custo) / 2))); return { ataque: b, dano: b, atrAtaque: c.magia.atributo, magia: true, pm: c.magia.custo + 2 * (b - 1), notas: [`+2 PM por +1, até o ${c.circulo}º círculo`] }; },
+      quando: 'ação padrão, toque; até o fim da cena' },
+    { id: 'arma-magica-elemental', nome: 'Arma Mágica +1d6 elemental', de: { magia: 'arma-magica' }, pagina: 140, grupo: 'arma-magica',
+      efeito: (a, c) => ({ ataque: 1, dano: 1, dados: ['1d6'], atrAtaque: c.magia.atributo, magia: true, pm: c.magia.custo + 2, notas: ['dano extra de ácido, eletricidade, fogo ou frio (escolha ao lançar)'] }),
+      quando: 'ação padrão, toque; até o fim da cena' },
+    { id: 'bencao', nome: 'Bênção', de: { magia: 'bencao' }, pagina: 142,
+      efeito: (a, c) => ({ ataque: 1, dano: 1, magia: true, pm: c.magia.custo, notas: ['o texto diz "aliados": se vale para quem lança, o mestre decide'] }),
+      quando: 'ação padrão; aliados em alcance curto, até o fim da cena' },
+    { id: 'oracao', nome: 'Oração', de: { magia: 'oracao' }, pagina: 161,
+      efeito: (a, c) => ({ ataque: 2, dano: 2, magia: true, cumulativa: true, pm: c.magia.custo, notas: ['o ataque é teste de perícia; acumula com outras magias', `custa também ${20 * c.magia.custo} PP em oferendas`] }),
+      quando: 'ação padrão; você e aliados em alcance curto, enquanto sustentar' },
+    { id: 'juramento-sagrado', nome: 'Juramento Sagrado', de: { magia: 'juramento-sagrado' }, pagina: 156,
+      efeito: (a, c) => ({ ataque: 5, dados: ['2d8'], magia: true, pm: c.magia.custo, notas: ['–5 no ataque contra outros alvos'] }),
+      quando: 'ação de movimento; contra o inimigo escolhido, até o fim da cena' },
+    // situações para o montador de ataques (valem para qualquer personagem)
+    { id: 'flanqueando', nome: 'Flanqueando', de: { situacao: true }, pagina: 195, vale: corpo, efeito: () => ({ ataque: 2, flanco: true }), quando: 'você e um aliado em lados opostos do alvo' },
+    { id: 'investida', nome: 'Investida', de: { situacao: true }, pagina: 192, vale: corpo, efeito: () => ({ ataque: 2, investida: true }), quando: 'avança até o dobro do deslocamento em linha reta; –2 na Defesa até o próximo turno' },
+    { id: 'bencao-aliado', nome: 'Bênção de um aliado', de: { situacao: true }, pagina: 142, efeito: () => ({ ataque: 1, dano: 1, magia: true }), quando: 'até o fim da cena' },
+    { id: 'oracao-aliado', nome: 'Oração de um aliado', de: { situacao: true }, pagina: 161, efeito: () => ({ ataque: 2, dano: 2, magia: true, cumulativa: true }), quando: 'enquanto o aliado sustentar' },
+  ];
+  // nomes curtos para as 4 linhas de ataque da ficha oficial, que são estreitas
+  const CURTO = {
+    'ataque-poderoso': 'Poderoso', 'corte-lacerante': 'Lacerante', 'matador-de-gigantes': 'Matador', 'carga-de-cavalaria': 'Carga', 'mira-apurada': 'Mira',
+    'ataque-furtivo': 'Furtivo', 'ataque-furtivo-flanco': 'Furtivo flanco', 'marca-da-presa': 'Marca', 'ataque-disciplinado': 'Disciplinado',
+    'golpe-poderoso': 'Golpe Pod.', 'investida-imprudente': 'Inv. Imprudente', 'investida-destruidora': 'Inv. Destruidora', 'montaria-corajosa': 'Montaria',
+    'ataque-acrobatico': 'Acrobático', 'abusar-dos-fracos': 'Abusar', 'santificar-arma': 'Santificada', 'arma-magica': 'A. Mágica', 'arma-magica-forte': 'A. Mágica+',
+    'arma-magica-elemental': 'A. Mágica +1d6', 'juramento-sagrado': 'Juramento', flanqueando: 'flanco', 'bencao-aliado': 'Bênção', 'oracao-aliado': 'Oração',
+  };
+  formasAtaque.forEach((f) => { f.curto = CURTO[f.id] || f.nome; });
+  // ações extras que dão mais um ataque: viram nota no passo Ataques e no anexo
+  const acoesExtras = [
+    { id: 'emboscar', de: { poder: 'emboscar' }, nome: 'Emboscar', texto: 'na 1ª rodada de cada combate, 2 PM: uma ação padrão a mais (mais um ataque)' },
+    { id: 'ataque-extra', de: { habilidade: 'ataque-extra', classe: 'soldado' }, nome: 'Ataque Extra', texto: 'ao agredir, 2 PM: um ataque adicional (1/rodada)' },
+    { id: 'frenesi', de: { poder: 'frenesi' }, nome: 'Frenesi', texto: 'em fúria, ao agredir, 2 PM: um ataque adicional (1/rodada)' },
+  ];
+  const sinalM = (n) => (n >= 0 ? '+' + n : '–' + Math.abs(n));
+
   G.mecanica = {
+    formasAtaque, acoesExtras,
     totens,
     racas, classes, santos, tradicoes, origens, poderes, poderesParametro, poderesClasse, poderesClasseParametro, dinheiroPorNivel, terrenos: TERRENOS, armas, arcos, kitInicial, armadurasIniciais,
     efeitosItens, itensMagicos, faixaMagico, melhorias, precoMelhorias, precoMortifice, precoArcanium,

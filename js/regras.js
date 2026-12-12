@@ -80,6 +80,9 @@
       equipamento: { armaSimples: null, armaMarcial: null, armadura: null, dinheiroInicial: null, origem: {}, compras: [], emUso: {}, extras: [], possuidos: [] },
       magias: [],
       magiasDe: {},
+      // ataques montados no passo Ataques e as linhas de ataque da ficha (null = escolha automática)
+      ataquesManuais: [],
+      ataquesNaFicha: null,
       descricao: { personagem: '', jogador: '', idade: '', aparencia: '', personalidade: '', historico: '', objetivo: '' },
     };
   }
@@ -609,6 +612,9 @@
     const resto = m ? critico.slice(m[0].length) : '/' + critico;
     return novo + (resto === '/x2' ? '' : resto);
   }
+  // Tabela 3-3 (LB p. 99): o dano um passo acima
+  const PASSO_DANO = { 1: '1d2', '1d2': '1d3', '1d3': '1d4', '1d4': '1d6', '1d6': '1d8', '1d8': '1d10', '2d4': '1d10', '1d10': '1d12', '1d12': '3d6', '2d6': '3d6', '3d4': '3d6', '3d6': '4d6', '4d6': '4d8', '2d8': '3d8', '3d8': '4d8', '4d8': '4d10', '2d10': '3d10', '3d10': '4d10', '4d10': '4d12' };
+  const passoDano = (dados, n) => { let x = dados; for (let k = 0; k < n; k++) x = PASSO_DANO[x] || x; return x; };
   const passoAlcance = (alcance, v) => { const k = ALCANCES.indexOf(alcance); return k < 0 || !v ? alcance : ALCANCES[Math.min(ALCANCES.length - 1, k + v)]; };
 
   // ---------- pré-requisitos ----------
@@ -776,6 +782,18 @@
       treinoChave[e.p] = e.fonte.chave;
     }));
     repetidas.forEach((r) => avisos.push(`${nomePericia(r.p)} foi escolhida duas vezes (${r.de}). Troque uma das escolhas.`));
+
+    // Especialista do ladino (LB p. 49): perícias treinadas em número igual à Int; as escolhidas vão para a
+    // habilidade (tela, PDF e anexo). Escolha que deixou de ser treinada não vale.
+    const qtdEspecialista = Math.max(0, atributos.int);
+    const especialistaEscolhidas = E['classe:especialista'] || [];
+    const especialistas = especialistaEscolhidas.filter((p) => treinadas.includes(p)).slice(0, qtdEspecialista);
+    const fonteEspecialista = fontes.find((f) => f.habId === 'especialista' && f.classeId === 'ladino');
+    if (fonteEspecialista) {
+      fonteEspecialista.especialistas = especialistas;
+      if (especialistas.length) fonteEspecialista.resumo = `${fonteEspecialista.resumo} (${especialistas.map(nomePericia).join(', ')})`;
+      especialistaEscolhidas.filter((p) => !treinadas.includes(p)).forEach((p) => avisos.push(`Especialista: ${nomePericia(p)} não é mais treinada e saiu da lista. Escolha outra no passo Perícias.`));
+    }
 
     // armadura e escudo vestidos
     const emUso = eq.itens.filter((i) => i.usavel && i.emUso);
@@ -1012,7 +1030,9 @@
       if (props.includes('arremessavel')) notas.push(`arremesso: Pontaria ${sinal(pontaria.total - atributos[pontaria.atributo] + atributos.des + ataqueGeral + (mods.ataque || 0))}`);
       return {
         nome: i.nome, teste, testeTexto: sinal(teste), dano, critico, alcance: passoAlcance(w.alcance, mods.alcance) || '—',
-        tipo: mods.tipo || w.tipo || '', espacos: i.espacosUn, notas, distancia,
+        tipo: mods.tipo || w.tipo || '', espacos: i.espacosUn, notas, distancia, chave: i.chave,
+        // partes da conta, para as formas de ataque refazerem o cálculo
+        base: { dados: mods.danoBase || w.dano, bonus: danoBonus, extras, atrAtaque, atrDano, corpo: !distancia, distancia, arremesso: arremesso || props.includes('arremessavel'), tipo: mods.tipo || w.tipo || '', leveOuAgil, magica: !!(mods.ataque || mods.dano || i.magico) },
       };
     });
 
@@ -1180,7 +1200,7 @@
       else if (e.tipo === 'pericias') { if (!v || v.length < e.quantidade) faltando(); }
       else if (e.tipo === 'mutacoes') { if (!v || v.length < e.quantidade) faltando(); }
       else if (e.tipo === 'versatil') { if (!v || (v.pericias || []).length + (v.poder && v.poder.id ? 1 : 0) < 2) pendencias.push({ passo: 'pericias', texto: 'Versátil: duas perícias (ou uma perícia e um poder geral)' }); }
-      else if (e.tipo === 'especialista') { const q = Math.max(0, atributos.int); if (q > 0 && (!v || v.length < q)) faltando(); }
+      else if (e.tipo === 'especialista') { if (qtdEspecialista > 0 && especialistas.length < qtdEspecialista) faltando(); }
       else if (e.tipo === 'itemLivre') { if (!v || !(v.texto || v.ref)) faltando(); }
       else if (e.tipo === 'magia') { if (!v || !v.id || (e.excluirMagias || []).includes(v.id)) faltando(); }
       else if (e.tipo === 'poder') { if (!v || !v.id) faltando(); }
@@ -1245,6 +1265,147 @@
     efeitos.filter((e) => e.t === 'rd').forEach((e) => rdDet.push({ de: e.fonte.nome, v: e.v }));
     const rd = rdDet.reduce((s, x) => s + x.v, 0);
 
+    // ---------- formas de ataque: variações de cada arma e ataques montados ----------
+    const idsPoderes = new Set(poderes.map((f) => f.poder.id));
+    const habsClasse = fontes.filter((f) => f.tipo === 'habilidade-classe');
+    const temId = (id) => idsPoderes.has(id) || habsClasse.some((f) => f.habId === id);
+    const ctxBase = { nivel, tem: temId, pesada, limitePM: nivel };
+    /** Contexto da forma se o personagem a tem (null se não tem). */
+    const ctxDaForma = (forma) => {
+      const de = forma.de || {};
+      if (de.situacao) return { ...ctxBase, n: nivel };
+      if (de.poder) return idsPoderes.has(de.poder) ? { ...ctxBase, n: nivel } : null;
+      if (de.habilidade) return habsClasse.some((f) => f.classeId === de.classe && f.habId === de.habilidade) ? { ...ctxBase, n: prog.niveis[de.classe] || nivel } : null;
+      if (de.magia) {
+        const mg = magiasConhecidas.find((m) => m.id === de.magia);
+        if (!mg) return null;
+        const cj = conjuracoes.find((x) => x.classe.id === mg.classeId);
+        // bônus máximo dos aprimoramentos: o círculo máximo que você lança (Truque Mágico lança 1º círculo)
+        return { ...ctxBase, n: nivel, magia: { custo: mg.custo, atributo: mg.atributo, circulo: mg.circulo, de: mg.de }, circulo: Math.max(cj ? cj.circuloMax : circuloMax, mg.circulo || 1), limitePM: cj ? cj.limitePM : nivel };
+      }
+      return null;
+    };
+    const formasDisponiveis = (d.formasAtaque || []).map((forma) => ({ forma, ctx: ctxDaForma(forma) })).filter((x) => x.ctx);
+    const acoesExtras = (d.acoesExtras || []).filter((x) => ctxDaForma(x)).map((x) => ({ id: x.id, nome: x.nome, texto: x.texto }));
+    const valeNaArma = (x, at) => !x.forma.vale || x.forma.vale(at.base, x.ctx);
+    const textoQuando = (x, at) => (typeof x.forma.quando === 'function' ? x.forma.quando(at.base, x.ctx) : x.forma.quando || '');
+
+    /** Dano extra digitado ("+1d6", "+2", "1d6 fogo"): números somam no bônus, o resto vira dado extra. */
+    function lerDanoExtra(texto) {
+      const r = { bonus: 0, dados: [] };
+      String(texto || '').replace(/–/g, '-').split(/(?=[+-])/).map((x) => x.trim()).filter(Boolean).forEach((t) => {
+        if (/^[+-]?\s*\d+$/.test(t)) r.bonus += Number(t.replace(/\s/g, ''));
+        else r.dados.push(t.replace(/^\+\s*/, ''));
+      });
+      return r;
+    }
+    /**
+     * Refaz a conta de um ataque com formas aplicadas (LB p. 183: bônus de magias não somam entre si,
+     * a não ser que a magia diga; o +2 da investida e do flanco vale uma vez; atributo substituto só se for maior).
+     */
+    function aplicarFormas(at, itens, extra = {}) {
+      const b = at.base;
+      let teste = at.teste;
+      let bonus = b.bonus;
+      let passos = 0;
+      let dadoArma = 0;
+      let margem = 0;
+      let pm = 0;
+      let investida = false;
+      let flanco = false;
+      const dados = [];
+      const notas = [];
+      const quando = [];
+      const magAt = [];
+      const magDn = [];
+      const atrsAt = [];
+      const atrsDn = [];
+      itens.forEach(({ forma, ef, ctx }) => {
+        let a = ef.ataque || 0;
+        if (ef.investida) { if (investida) a -= 2; investida = true; }
+        if (ef.flanco) { if (flanco) a -= 2; flanco = true; }
+        if (ef.magia && !ef.cumulativa) { magAt.push(a); magDn.push(ef.dano || 0); } else { teste += a; bonus += ef.dano || 0; }
+        if (ef.dados) dados.push(...ef.dados);
+        passos += ef.passos || 0;
+        dadoArma += ef.dadoArma || 0;
+        margem += ef.margem || 0;
+        pm += ef.pm || 0;
+        if (ef.atrAtaque) atrsAt.push(ef.atrAtaque);
+        if (ef.atrDano) atrsDn.push(ef.atrDano);
+        (ef.notas || []).forEach((n) => notas.push(itens.length > 1 ? `${forma.nome}: ${n}` : n));
+        const q = textoQuando({ forma, ctx }, at);
+        if (q) quando.push(itens.length > 1 ? `${forma.nome}: ${q}` : q);
+      });
+      if (magAt.length) { teste += Math.max(...magAt); bonus += Math.max(...magDn); if (magAt.length > 1) notas.push('bônus de magias não se somam: vale o maior (LB p. 183)'); }
+      // atributo substituto (Arma Mágica, Santificar Arma): só troca se for maior
+      const melhorAt = atrsAt.reduce((m, x) => (atributos[x] > atributos[m] ? x : m), b.atrAtaque);
+      if (melhorAt !== b.atrAtaque) { teste += atributos[melhorAt] - atributos[b.atrAtaque]; notas.push(`${ABREV[melhorAt]} no lugar de ${ABREV[b.atrAtaque]} no ataque`); }
+      if (b.atrDano) {
+        const melhorDn = atrsDn.reduce((m, x) => (atributos[x] > atributos[m] ? x : m), b.atrDano);
+        if (melhorDn !== b.atrDano) { bonus += atributos[melhorDn] - atributos[b.atrDano]; notas.push(`${ABREV[melhorDn]} no lugar de ${ABREV[b.atrDano]} no dano`); }
+      }
+      teste += Number(extra.ataque) || 0;
+      const ex = lerDanoExtra(extra.dano);
+      bonus += ex.bonus;
+      dados.push(...ex.dados);
+      margem += Number(extra.margem) || 0;
+      let dadosArma = passoDano(b.dados, passos);
+      const m = /^(\d+)d(\d+)$/.exec(dadosArma);
+      if (dadoArma && m) dadosArma = `${Number(m[1]) + dadoArma}d${m[2]}`;
+      else if (dadoArma) dados.push(`${dadoArma}d?`);
+      const dano = dadosArma + (bonus ? (bonus > 0 ? '+' : '') + bonus : '') + [...b.extras.map((x) => x.split(' ')[0]), ...dados].map((x) => '+' + x).join('');
+      return {
+        teste, testeTexto: sinal(teste), dano, critico: aumentarMargem(at.critico, margem), alcance: at.alcance, tipo: at.tipo, espacos: at.espacos,
+        notas, quando, pm, custo: pm ? `${pm} PM` : '',
+      };
+    }
+
+    ataques.forEach((at, k) => {
+      if (!at.chave) at.chave = 'arma.' + k;
+      at.formas = formasDisponiveis.filter((x) => !x.forma.de.situacao && valeNaArma(x, at)).map((x) => ({
+        ...aplicarFormas(at, [{ forma: x.forma, ef: x.forma.efeito(at.base, x.ctx), ctx: x.ctx }]),
+        chave: at.chave + '|' + x.forma.id, formaId: x.forma.id, nome: x.forma.nome, nomeLinha: `${at.nome} + ${x.forma.nome}`, arma: at.nome,
+        nomesPdf: [`${at.nome} + ${x.forma.nome}`, `${at.nome.split(' ')[0]} + ${x.forma.nome}`, `${at.nome.split(' ')[0]} + ${x.forma.curto}`],
+        pagina: x.forma.pagina, livro: 'LB', variacao: true,
+      }));
+    });
+
+    // ataques montados pelo jogador: uma arma com formas e ajustes, ou um ataque escrito à mão
+    const ataquesManuais = (estado.ataquesManuais || []).map((m, k) => {
+      const chave = 'manual.' + (m.id || k);
+      const nota = (m.nota || '').trim();
+      if (m.modo === 'livre') {
+        const l = m.livre || {};
+        const t = Number(String(l.teste || '').replace('–', '-').replace('+', ''));
+        const temNum = String(l.teste || '').trim() !== '' && !Number.isNaN(t);
+        return { chave, id: m.id, manual: true, livre: true, nome: (m.nome || '').trim() || 'Ataque', nomeLinha: (m.nome || '').trim() || 'Ataque', teste: temNum ? t : null, testeTexto: temNum ? sinal(t) : (l.teste || '—'), dano: l.dano || '—', critico: l.critico || '—', alcance: l.alcance || '—', tipo: l.tipo || '', espacos: '', notas: nota ? [nota] : [], quando: [], pm: Number(m.pm) || 0, custo: Number(m.pm) ? `${Number(m.pm)} PM` : '' };
+      }
+      const at = ataques.find((a) => a.chave === m.arma) || ataques[0];
+      if (!at) return { chave, id: m.id, manual: true, erro: 'sem arma', nome: (m.nome || '').trim() || 'Ataque', nomeLinha: (m.nome || '').trim() || 'Ataque', testeTexto: '—', dano: '—', critico: '—', alcance: '—', tipo: '', espacos: '', notas: ['escolha uma arma no passo Equipamento'], quando: [], pm: 0, custo: '' };
+      const grupos = new Set();
+      const escolhidas = (m.formas || []).map((id) => formasDisponiveis.find((x) => x.forma.id === id)).filter((x) => {
+        if (!x || !valeNaArma(x, at)) return false;
+        if (x.forma.grupo) { if (grupos.has(x.forma.grupo)) return false; grupos.add(x.forma.grupo); }
+        return true;
+      });
+      const r = aplicarFormas(at, escolhidas.map((x) => ({ forma: x.forma, ef: x.forma.efeito(at.base, x.ctx), ctx: x.ctx })), { ataque: m.ataque, dano: m.dano, margem: m.margem });
+      const pmExtra = Number(m.pm) || 0;
+      const nomeAuto = [at.nome, ...escolhidas.map((x) => x.forma.nome)].join(' + ');
+      const nome = (m.nome || '').trim() || nomeAuto;
+      const curtas = escolhidas.map((x) => x.forma.curto);
+      const nomesPdf = (m.nome || '').trim() ? [nome] : [nomeAuto, [at.nome.split(' ')[0], ...escolhidas.map((x) => x.forma.nome)].join(' + '), [at.nome.split(' ')[0], ...curtas].join(' + '), curtas.join(' + ') || at.nome];
+      return { ...r, chave, id: m.id, manual: true, arma: at.nome, armaChave: at.chave, formas: escolhidas.map((x) => x.forma.id), nome, nomeLinha: nome, nomesPdf, notas: [...r.notas, ...(nota ? [nota] : [])], pm: r.pm + pmExtra, custo: r.pm + pmExtra ? `${r.pm + pmExtra} PM` : '' };
+    });
+
+    // linhas da ficha: armas, variações de cada arma e ataques montados; o PDF tem 4 linhas
+    const linhasAtaque = [];
+    ataques.forEach((at) => { linhasAtaque.push({ ...at, nomeLinha: at.nome, arma: at.nome }); at.formas.forEach((v) => linhasAtaque.push(v)); });
+    ataquesManuais.forEach((m) => linhasAtaque.push(m));
+    const LINHAS_PDF = 4;
+    const ataquesNaFicha = Array.isArray(estado.ataquesNaFicha)
+      ? linhasAtaque.filter((l) => estado.ataquesNaFicha.includes(l.chave)).slice(0, LINHAS_PDF)
+      : [...linhasAtaque.filter((l) => !l.variacao && !l.manual), ...ataquesManuais, ...linhasAtaque.filter((l) => l.variacao)].slice(0, LINHAS_PDF);
+
     // habilidades para a ficha
     const habilidades = fontes.filter((f) => !f.oculta && ['habilidade-raca', 'mutacao', 'habilidade-classe', 'santo', 'tradicao', 'origem', 'poder'].includes(f.tipo));
     const sentidos = [...new Set(efeitos.filter((e) => e.t === 'sentido').map((e) => e.v))];
@@ -1255,10 +1416,13 @@
       // multiclasse: classes na ordem em que entraram, com o nível em cada uma ("Ladino 3 / Soldado 1")
       classes: classesFicha, rotuloClasses, multiclasse: prog.multiclasse, progressao: prog, conjuracoes,
       raca, classe, origem, origem2: fontes.find((f) => f.chave === 'origem2') || null, santo: santo ? santo.santo : null, tradicao: tradicao ? tradicao.tradicao : null,
-      fontes, efeitos, treinadas, treinoBonus: treinoV, pericias: linhasPericia, pericia,
+      fontes, efeitos, treinadas, treinoBonus: treinoV, pericias: linhasPericia, pericia, especialistas,
       pv, pvDet, pm, pmDet, limitePM: nivel, defesa, deslocamento, tamanho, sentidos, rd, rdDet,
       prof, proficiencias: [...prof].map((p) => PROFICIENCIAS[p] || (d.catalogo[p] || {}).nome || p),
-      ataques, magias: magiasConhecidas, ajusteDaMagia, atrMagia, cdBase, cdMagiasClasse, cdVontade, conjurador, circuloMax, qtdMagias, magiasForaPermitidas,
+      ataques, ataquesManuais, linhasAtaque, ataquesNaFicha, linhasAtaquePDF: LINHAS_PDF, acoesExtras,
+      /** Formas que o montador oferece para uma arma: as do personagem e as situações gerais. */
+      formasParaMontar: (chaveArma) => { const at = ataques.find((a) => a.chave === chaveArma); return at ? formasDisponiveis.filter((x) => valeNaArma(x, at)).map((x) => ({ id: x.forma.id, nome: x.forma.nome, grupo: x.forma.grupo || null, situacao: !!x.forma.de.situacao, pagina: x.forma.pagina, quando: textoQuando(x, at) })) : []; },
+      magias: magiasConhecidas, ajusteDaMagia, atrMagia, cdBase, cdMagiasClasse, cdVontade, conjurador, circuloMax, qtdMagias, magiasForaPermitidas,
       habilidades, poderes, vagasNivel, contextoNoNivel, equipamento: eq, carga, limiteCarga, limiteCargaDet, cargaQuarto: quarto ? quarto.fonte.nome : null, sobrecarregado, limiteVestidos, vestidos: doItens.vestidos,
       itensComEfeito: eq.itens.filter((i) => i.usavel && (i.relatorio || (i.notas || []).length)),
       qtdInt, avisos, pendencias,
@@ -1311,6 +1475,6 @@
     ATRS, NOME_ATR, ABREV, CUSTO_PONTOS, PONTOS_TOTAL, CUSTO_CIRCULO, OFICIOS, PROFICIENCIAS, NIVEL_MAX,
     converterRolagem, pontosGastos, atributosBase, treinoBonus, sinal, rolar, patamar, nivelDe, chaveVaga, progressao, vagasDaProgressao, magiasEscolhidasDe, melhoriasDoItem, dependentesDe, montarPossuido, valorSuperior,
     circuloNoNivel, magiasDaClasseNoNivel, dinheiroInicialDoNivel, parametroCompleto,
-    estadoNovo, calcular, coletarFontes, avaliarPreRequisito, listaDeMagiasDaClasse, magiasDoCirculo, tiposElementais, nomePericia, rotuloParametro,
+    estadoNovo, calcular, coletarFontes, passoDano, avaliarPreRequisito, listaDeMagiasDaClasse, magiasDoCirculo, tiposElementais, nomePericia, rotuloParametro,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
